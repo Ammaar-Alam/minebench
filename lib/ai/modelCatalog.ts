@@ -6,6 +6,7 @@ export type Provider =
   | "deepseek"
   | "xai"
   | "zai"
+  | "thinkingmachines"
   | "qwen"
   | "minimax"
   | "meta";
@@ -783,6 +784,16 @@ const CATALOG = [
     displayName: "Llama 4 Maverick",
     enabled: true,
     openRouterModelId: "meta-llama/llama-4-maverick",
+    forceOpenRouter: true,
+  },
+  {
+    key: "thinkingmachines_inkling_2_mini",
+    slug: "inkling-2-mini",
+    provider: "thinkingmachines",
+    modelId: "inkling-2-mini",
+    displayName: "Inkling 2 Mini",
+    enabled: true,
+    openRouterModelId: "thinkingmachines/inkling-2-mini",
     forceOpenRouter: true,
   },
 ] as const satisfies readonly ModelCatalogEntryShape[];

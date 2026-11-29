@@ -289,6 +289,7 @@ const MODEL_RUN_PARAMETERS = {
   meta_muse_spark_1_3: OPENROUTER_XHIGH,
   meta_muse_spark_1_2: OPENROUTER_XHIGH,
   meta_llama_4_maverick: PROVIDER_DEFAULT,
+  thinkingmachines_inkling_2_mini: OPENROUTER_XHIGH,
 } satisfies Record<ModelKey, ModelRunParameters>;
 
 const exactOutputCap = (tokens: number): BenchmarkOutputCap => ({

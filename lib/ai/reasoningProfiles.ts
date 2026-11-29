@@ -197,6 +197,7 @@ const EFFORT_LADDER_RULES: readonly EffortLadderRule[] = [
     ladder: ["xhigh", "high", "medium", "low"],
   },
   { ids: ["qwen/qwen3.8-max"], ladder: ["xhigh", "high", "medium", "low", "minimal"] },
+  { ids: ["thinkingmachines/inkling-2-mini"], ladder: ["xhigh", "high", "medium", "low"] },
   { ids: ["google/gemma-4-31b-it"], ladder: ["high"] },
   {
     ids: ["minimax/minimax-m2.7", "minimax/minimax-m2.5"],
