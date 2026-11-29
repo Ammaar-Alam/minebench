@@ -393,6 +393,7 @@ function providerLabel(provider: string): string {
   if (provider === "zai") return "Z.AI";
   if (provider === "qwen") return "Qwen";
   if (provider === "meta") return "Meta";
+  if (provider === "thinkingmachines") return "Thinking Machines";
   return provider;
 }
 

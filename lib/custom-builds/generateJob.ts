@@ -133,6 +133,7 @@ function customBuildProviderForGeneration(provider: string): Provider | "custom"
     provider === "xai" ||
     provider === "zai" ||
     provider === "qwen" ||
+    provider === "thinkingmachines" ||
     provider === "minimax" ||
     provider === "meta" ||
     provider === "custom"

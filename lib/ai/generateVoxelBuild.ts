@@ -540,6 +540,7 @@ async function callDirectProvider(args: {
     | "custom"
     | "xai"
     | "zai"
+    | "thinkingmachines"
     | "qwen"
     | "minimax"
     | "meta";
