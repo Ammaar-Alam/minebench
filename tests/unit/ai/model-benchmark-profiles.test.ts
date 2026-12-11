@@ -42,6 +42,19 @@ assert.equal(gpt6Sol.averageJsonSizeBytes, 90_806_286);
 assert.equal(gpt6Sol.totalAttempts, 15);
 assert.equal(gpt6Sol.buildCount, 15);
 
+const gpt63Astra = getModelBenchmarkProfile("openai_gpt_6_3_astra");
+assert.ok(gpt63Astra);
+assert.deepEqual(gpt63Astra.parameters, [
+  { label: "Reasoning effort", value: "Max" },
+  { label: "Text verbosity", value: "High" },
+]);
+assert.deepEqual(gpt63Astra.totalCost, { usd: 37.25, attemptCount: 15 });
+assert.deepEqual(gpt63Astra.outputCap, { kind: "exact", tokens: 128_000 });
+assert.deepEqual(gpt63Astra.averageInference, { milliseconds: 1_227_927 });
+assert.equal(gpt63Astra.averageJsonSizeBytes, 104_020_066);
+assert.equal(gpt63Astra.totalAttempts, 15);
+assert.equal(gpt63Astra.buildCount, 15);
+
 const gpt62Astra = getModelBenchmarkProfile("openai_gpt_6_2_astra");
 assert.ok(gpt62Astra);
 assert.deepEqual(gpt62Astra.parameters, astra.parameters);

@@ -418,6 +418,9 @@ const MODEL_BENCHMARK_METADATA: Partial<
     totalCost: { usd: 10.06, attemptCount: 16 },
     taskBudget: "136,000 tokens",
   },
+  openai_gpt_6_3_astra: {
+    totalCost: { usd: 37.25, attemptCount: 15 },
+  },
   openai_gpt_6_2_astra: {
     totalCost: { usd: 35.27, attemptCount: 16 },
   },
