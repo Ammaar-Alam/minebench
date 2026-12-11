@@ -9,6 +9,7 @@ import { tokenBudgetCandidates } from "../../../lib/ai/tokenBudgets";
 
 // A ceiling belongs to the model, so both routes resolve the same number
 for (const [direct, routed] of [
+  ["gpt-6.3-astra", "openai/gpt-6.3-astra"],
   ["gpt-6.2-astra", "openai/gpt-6.2-astra-pro"],
   ["gpt-6.2-sol", "openai/gpt-6.2-sol-pro"],
   ["gpt-6.1-sol", "openai/gpt-6.1-sol-pro"],
@@ -66,6 +67,7 @@ assert.equal(modelOutputCeiling("claude-opus-4-6"), undefined);
 // plus output, while OpenRouter counts visible output alone
 assert.equal(modelOutputCeiling("gpt-5.4"), 128_000);
 assert.equal(modelOutputCeiling("gpt-5.6-luna"), 128_000);
+assert.equal(modelOutputCeiling("gpt-6.3-astra"), 128_000);
 assert.equal(modelOutputCeiling("gpt-6.2-astra"), 128_000);
 assert.equal(modelOutputCeiling("gpt-6.2-sol"), 128_000);
 assert.equal(modelOutputCeiling("gpt-6.1-sol"), 128_000);
@@ -81,6 +83,7 @@ assert.equal(modelUsesDefaultSampling("x-ai/grok-4.7"), true);
 assert.equal(modelUsesDefaultSampling("grok-4.6"), true);
 assert.equal(modelUsesDefaultSampling("x-ai/grok-4.6"), true);
 assert.equal(modelUsesDefaultSampling("gpt-5.6-sol"), true);
+assert.equal(modelUsesDefaultSampling("gpt-6.3-astra"), true);
 assert.equal(modelUsesDefaultSampling("gpt-6.2-astra"), true);
 assert.equal(modelUsesDefaultSampling("gpt-6.2-sol"), true);
 assert.equal(modelUsesDefaultSampling("gpt-6.1-sol"), true);

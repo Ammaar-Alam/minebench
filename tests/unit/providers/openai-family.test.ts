@@ -19,9 +19,17 @@ import {
 // OpenAI pro models use max effort and pro reasoning mode for benchmark runs
 const PRO_LADDER = ["max", "xhigh", "high", "medium", "low", "none"];
 const REASONING_REQUIRED_LADDER = ["max", "xhigh", "high", "medium", "low"];
-const REASONING_REQUIRED_IDS = new Set(["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-astra"]);
+const REASONING_REQUIRED_IDS = new Set(["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-astra"]);
 
 const PRO_EXPECTATIONS: ExpectedCatalogEntry[] = [
+  {
+    key: "openai_gpt_6_3_astra",
+    provider: "openai",
+    modelId: "gpt-6.3-astra",
+    displayName: "GPT 6.3 Astra",
+    openRouterModelId: "openai/gpt-6.3-astra",
+    slug: "gpt-6-3-astra",
+  },
   {
     key: "openai_gpt_6_2_astra",
     provider: "openai",
@@ -112,6 +120,8 @@ runProviderConfigTest(
     for (const expected of PRO_EXPECTATIONS) {
       const model = assertCatalogEntry(expected);
 
+      // GPT 6.3 Astra has no pro mode
+      const pro = model.modelId !== "gpt-6.3-astra";
       const requiresReasoning = REASONING_REQUIRED_IDS.has(model.modelId);
       const ladder = requiresReasoning ? REASONING_REQUIRED_LADDER : PRO_LADDER;
       assert.deepEqual(openAiReasoningEffortAttempts(model.modelId), ladder);
@@ -136,7 +146,7 @@ runProviderConfigTest(
       assert.equal(directRequest.model, model.modelId);
       assert.equal(directRequest.max_output_tokens, 128_000);
       assert.equal(Object.hasOwn(directRequest, "temperature"), false);
-      assert.deepEqual(directRequest.reasoning, { effort: "max", mode: "pro" });
+      assert.deepEqual(directRequest.reasoning, { effort: "max", ...(pro ? { mode: "pro" } : {}) });
       assert.deepEqual((directRequest.text as { verbosity?: unknown })?.verbosity, "high");
       assert.equal(
         (directRequest.text as { format?: { type?: unknown } })?.format?.type,
@@ -147,8 +157,8 @@ runProviderConfigTest(
         [
           `Routing via direct openai provider (${model.modelId})`,
           "max_output_tokens=128000",
-          `reasoning_effort_fallback=${ladder.join("->")}->pro-default`,
-          "reasoning_mode=pro",
+          `reasoning_effort_fallback=${ladder.join("->")}->${pro ? "pro-default" : "disabled"}`,
+          ...(pro ? ["reasoning_mode=pro"] : []),
           "temperature=default",
         ],
         `direct trace should report ${model.displayName}'s cap, pro mode, max reasoning fallback, and default sampling`,
@@ -194,6 +204,7 @@ runProviderConfigTest(
     }
 
     for (const [direct, routed] of [
+      ["gpt-6.3-astra", "openai/gpt-6.3-astra"],
       ["gpt-6.2-astra", "openai/gpt-6.2-astra-pro"],
       ["gpt-6.2-sol", "openai/gpt-6.2-sol-pro"],
       ["gpt-6.1-sol", "openai/gpt-6.1-sol-pro"],

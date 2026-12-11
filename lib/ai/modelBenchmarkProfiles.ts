@@ -84,7 +84,13 @@ const OPENAI_PRO_MAX: ModelRunParameters = [
   { label: "Text verbosity", value: "High" },
 ];
 
+const OPENAI_MAX: ModelRunParameters = [
+  { label: "Reasoning effort", value: "Max" },
+  { label: "Text verbosity", value: "High" },
+];
+
 const MODEL_RUN_PARAMETERS = {
+  openai_gpt_6_3_astra: OPENAI_MAX,
   openai_gpt_6_2_astra: OPENAI_PRO_MAX,
   openai_gpt_6_2_sol: OPENAI_PRO_MAX,
   openai_gpt_6_1_sol: OPENAI_PRO_MAX,
@@ -93,14 +99,8 @@ const MODEL_RUN_PARAMETERS = {
   openai_gpt_6_astra: OPENAI_PRO_MAX,
   openai_gpt_5_6_luna: OPENAI_PRO_MAX,
   openai_gpt_5_6_sol: OPENAI_PRO_MAX,
-  openai_gpt_5_5: [
-    { label: "Reasoning effort", value: "Max" },
-    { label: "Text verbosity", value: "High" },
-  ],
-  openai_gpt_5_5_pro: [
-    { label: "Reasoning effort", value: "Max" },
-    { label: "Text verbosity", value: "High" },
-  ],
+  openai_gpt_5_5: OPENAI_MAX,
+  openai_gpt_5_5_pro: OPENAI_MAX,
   openai_gpt_5_4: OPENAI_XHIGH_HIGH_128K,
   openai_gpt_5_4_pro: OPENAI_XHIGH_HIGH_128K,
   openai_gpt_5_4_mini: OPENAI_XHIGH_HIGH_128K,
