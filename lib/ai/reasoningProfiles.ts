@@ -99,6 +99,8 @@ type EffortLadderRule = {
 const EFFORT_LADDER_RULES: readonly EffortLadderRule[] = [
   {
     ids: [
+      "gpt-6.3-astra",
+      "openai/gpt-6.3-astra",
       "gpt-6.2-astra",
       "openai/gpt-6.2-astra-pro",
       "gpt-6.2-sol",
@@ -225,6 +227,11 @@ function ladderAttempts(
   return descendingAttempts(label, rule.ladder, aliased, rule.supported);
 }
 
+// GPT 6.3 Astra dropped the pro mode the rest of the 5.6 and 6 line runs in
+export function openAiUsesProReasoning(modelId: string): boolean {
+  return modelId.startsWith("gpt-5.6") || (modelId.startsWith("gpt-6") && modelId !== "gpt-6.3-astra");
+}
+
 export function openAiReasoningEffortAttempts(
   modelId: string,
   override?: string,
@@ -273,6 +280,8 @@ export function zaiReasoningEffortAttempts(
 export function modelRequiresReasoning(modelId: string): boolean {
   const normalized = modelId.trim().toLowerCase();
   return (
+    normalized === "gpt-6.3-astra" ||
+    normalized === "openai/gpt-6.3-astra" ||
     normalized === "gpt-6.2-astra" ||
     normalized === "openai/gpt-6.2-astra-pro" ||
     normalized === "gpt-6.2-sol" ||

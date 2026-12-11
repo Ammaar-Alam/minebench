@@ -29,6 +29,15 @@ type ModelCatalogEntryShape = {
 
 const CATALOG = [
   {
+    key: "openai_gpt_6_3_astra",
+    slug: "gpt-6-3-astra",
+    provider: "openai",
+    modelId: "gpt-6.3-astra",
+    displayName: "GPT 6.3 Astra",
+    enabled: true,
+    openRouterModelId: "openai/gpt-6.3-astra",
+  },
+  {
     key: "openai_gpt_6_2_astra",
     slug: "gpt-6-2-astra",
     provider: "openai",
