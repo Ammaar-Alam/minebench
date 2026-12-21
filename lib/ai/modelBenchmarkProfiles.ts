@@ -137,7 +137,17 @@ const MODEL_RUN_PARAMETERS = {
     { label: "Reasoning effort", value: "Max" },
     { label: "Sampling", value: "Provider default" },
   ],
+  anthropic_claude_opus_5_6: [
+    { label: "Thinking", value: "Adaptive" },
+    { label: "Reasoning effort", value: "Max" },
+    { label: "Sampling", value: "Provider default" },
+  ],
   anthropic_claude_opus_5_5: [
+    { label: "Thinking", value: "Adaptive" },
+    { label: "Reasoning effort", value: "Max" },
+    { label: "Sampling", value: "Provider default" },
+  ],
+  anthropic_claude_sonnet_5_6: [
     { label: "Thinking", value: "Adaptive" },
     { label: "Reasoning effort", value: "Max" },
     { label: "Sampling", value: "Provider default" },
@@ -412,11 +422,19 @@ const MODEL_BENCHMARK_METADATA: Partial<
   meta_muse_wonder: {
     totalCost: { usd: 10.42, attemptCount: 18 },
   },
+  anthropic_claude_opus_5_6: {
+    totalCost: { usd: 22.15, attemptCount: 15 },
+    taskBudget: "128,000 tokens",
+  },
   anthropic_claude_opus_5_5: {
     totalCost: { usd: 111.53, attemptCount: 63 },
     totalAttempts: 63,
     averageInference: { milliseconds: 926_908 },
     taskBudget: "136,000 tokens",
+  },
+  anthropic_claude_sonnet_5_6: {
+    totalCost: { usd: 9.63, attemptCount: 15 },
+    taskBudget: "128,000 tokens",
   },
   anthropic_claude_sonnet_5_5: {
     totalCost: { usd: 10.06, attemptCount: 16 },

@@ -71,7 +71,9 @@ assert.ok(
 const attemptCostSnapshots = [
   ["gemini_4_argon", "Gemini 4 Argon", "$9.12", "$0.57 per attempt"],
   ["meta_muse_wonder", "Muse Wonder", "$10.42", "$0.58 per attempt"],
+  ["anthropic_claude_opus_5_6", "Claude Opus 5.6", "$22.15", "$1.48 per attempt"],
   ["anthropic_claude_opus_5_5", "Claude Opus 5.5", "$111.53", "$1.77 per attempt"],
+  ["anthropic_claude_sonnet_5_6", "Claude Sonnet 5.6", "$9.63", "$0.64 per attempt"],
   ["anthropic_claude_sonnet_5_5", "Claude Sonnet 5.5", "$10.06", "$0.63 per attempt"],
   ["openai_gpt_6_3_astra", "GPT 6.3 Astra", "$37.25", "$2.48 per attempt"],
   ["openai_gpt_6_2_astra", "GPT 6.2 Astra Pro", "$35.27", "$2.20 per attempt"],
