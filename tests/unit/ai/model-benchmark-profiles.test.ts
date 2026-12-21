@@ -107,6 +107,16 @@ assert.equal(getAverageBenchmarkInferenceTimeMs("anthropic_claude_opus_5_5"), 92
 assert.equal(opus55.averageJsonSizeBytes, 40_090_284);
 assert.equal(opus55.note, undefined);
 
+const sonnet56 = getModelBenchmarkProfile("anthropic_claude_sonnet_5_6");
+assert.ok(sonnet56);
+assert.deepEqual(sonnet56.totalCost, { usd: 9.63, attemptCount: 15 });
+assert.equal(sonnet56.totalAttempts, 15);
+assert.equal(sonnet56.buildCount, 15);
+assert.deepEqual(sonnet56.outputCap, { kind: "exact", tokens: 128_000 });
+assert.equal(sonnet56.taskBudget, "128,000 tokens");
+assert.deepEqual(sonnet56.averageInference, { milliseconds: 394_978 });
+assert.equal(sonnet56.averageJsonSizeBytes, 59_433_882);
+
 const sonnet55 = getModelBenchmarkProfile("anthropic_claude_sonnet_5_5");
 assert.ok(sonnet55);
 assert.deepEqual(sonnet55.totalCost, { usd: 10.06, attemptCount: 16 });
