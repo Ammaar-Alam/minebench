@@ -92,7 +92,7 @@ const EXPECTATIONS: GeminiExpectation[] = [
   },
 ];
 
-runProviderConfigTest("gemini family", {}, async (capture) => {
+runProviderConfigTest("gemini family", { MINEBENCH_MAX_OUTPUT_TOKENS: "1048576" }, async (capture) => {
   for (const expected of EXPECTATIONS) {
     const model = assertCatalogEntry(expected.catalog);
 
@@ -311,6 +311,49 @@ runProviderConfigTest("gemini family", {}, async (capture) => {
     ],
     "Direct Gemini 4 Hydrogen trace should report the xhigh thinking level",
   );
+
+  const helium = assertCatalogEntry({
+    key: "gemini_helium",
+    provider: "gemini",
+    modelId: "gemini-helium",
+    displayName: "Gemini Helium",
+    openRouterModelId: "google/gemini-helium",
+    slug: "gemini-helium",
+  });
+  assert.deepEqual(geminiThinkingConfigForModel(helium.modelId, "minimal"), { thinkingLevel: "minimal" });
+  assert.deepEqual(openRouterReasoningEffortAttempts(helium.openRouterModelId!), [
+    "xhigh", "high", "medium", "low", "minimal",
+  ]);
+  assert.equal(modelRequiresReasoning(helium.openRouterModelId!), true);
+  capture.respondWith(() => {
+    const event = { candidates: [{ content: { parts: [{ text: build }] }, finishReason: "STOP" }] };
+    return new Response(`data: ${JSON.stringify(event)}\n\n`, {
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  });
+  const heliumRun = await runGeneration(capture, {
+    modelKey: helium.key,
+    maxAttempts: 1,
+    providerKeys: { gemini: "test-google-key" },
+  });
+  capture.respondWith(null);
+  assert.equal(heliumRun.result.rawText, build);
+  assert.match(heliumRun.requests[0].url, /gemini-helium:streamGenerateContent/);
+  const heliumConfig = heliumRun.requests[0].body.generationConfig as Record<string, unknown>;
+  assert.equal(heliumConfig.maxOutputTokens, 1_048_576);
+  assert.deepEqual(heliumConfig.thinkingConfig, { thinkingLevel: "xhigh", includeThoughts: true });
+  assert.equal(Object.hasOwn(heliumConfig, "temperature"), false);
+
+  const routedHelium = await runGeneration(capture, {
+    modelKey: helium.key,
+    maxAttempts: 1,
+    providerKeys: { openrouter: "test-openrouter-key" },
+  });
+  const heliumBody = routedHelium.requests[0].body;
+  assert.equal(heliumBody.model, helium.openRouterModelId);
+  assert.equal(heliumBody.max_tokens, 65_536);
+  assert.deepEqual(heliumBody.reasoning, { effort: "xhigh" });
+  assert.equal(Object.hasOwn(heliumBody, "temperature"), false);
 
   // Neon shares the Neon request contract
   const neon = assertCatalogEntry({

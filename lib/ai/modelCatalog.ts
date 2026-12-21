@@ -380,6 +380,15 @@ const CATALOG = [
     openRouterModelId: "anthropic/claude-opus-4.8",
   },
   {
+    key: "gemini_helium",
+    slug: "gemini-helium",
+    provider: "gemini",
+    modelId: "gemini-helium",
+    displayName: "Gemini Helium",
+    enabled: true,
+    openRouterModelId: "google/gemini-helium",
+  },
+  {
     key: "gemini_4_neon",
     slug: "gemini-4-neon",
     provider: "gemini",

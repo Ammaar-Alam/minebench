@@ -1020,11 +1020,15 @@ async function providerGenerateText(args: {
           args.reasoning,
         );
 
+  const maxOutputTokens = Math.min(
+    args.maxOutputTokens,
+    modelOutputCeiling(model.openRouterModelId) ?? args.maxOutputTokens,
+  );
   const requestConfiguration = providerRequestTraceLine({
     route: "openrouter",
     provider: "openrouter",
     modelId: model.openRouterModelId,
-    maxOutputTokens: args.maxOutputTokens,
+    maxOutputTokens,
     reasoningMaxTokens: args.reasoningMaxTokens,
     reasoningEffortAttempts: openRouterReasoningEffortAttempts,
     openRouterReasoningEnabled,
@@ -1042,7 +1046,7 @@ async function providerGenerateText(args: {
     apiKey: openRouterKey ?? undefined,
     system: args.system,
     user: args.user,
-    maxOutputTokens: args.maxOutputTokens,
+    maxOutputTokens,
     automaticReasoning: openRouterUsesAutomaticReasoning,
     enableReasoning: openRouterReasoningEnabled,
     reasoningMaxTokens: args.reasoningMaxTokens,
