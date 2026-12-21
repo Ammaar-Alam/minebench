@@ -280,6 +280,8 @@ export function zaiReasoningEffortAttempts(
 export function modelRequiresReasoning(modelId: string): boolean {
   const normalized = modelId.trim().toLowerCase();
   return (
+    normalized === "anthropic/claude-opus-5.6" ||
+    normalized === "anthropic/claude-sonnet-5.6" ||
     normalized === "gpt-6.3-astra" ||
     normalized === "openai/gpt-6.3-astra" ||
     normalized === "gpt-6.2-astra" ||
