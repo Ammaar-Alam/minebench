@@ -418,6 +418,10 @@ const MODEL_BENCHMARK_METADATA: Partial<
   meta_muse_wonder: {
     totalCost: { usd: 10.42, attemptCount: 18 },
   },
+  anthropic_claude_opus_5_6: {
+    totalCost: { usd: 22.15, attemptCount: 15 },
+    taskBudget: "128,000 tokens",
+  },
   anthropic_claude_opus_5_5: {
     totalCost: { usd: 111.53, attemptCount: 63 },
     totalAttempts: 63,
