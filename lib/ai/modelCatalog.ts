@@ -281,6 +281,15 @@ const CATALOG = [
     openRouterModelId: "anthropic/claude-fable-5",
   },
   {
+    key: "anthropic_claude_opus_5_6",
+    slug: "opus-5-6",
+    provider: "anthropic",
+    modelId: "claude-opus-5-6",
+    displayName: "Claude Opus 5.6",
+    enabled: true,
+    openRouterModelId: "anthropic/claude-opus-5.6",
+  },
+  {
     key: "anthropic_claude_opus_5_5",
     slug: "opus-5-5",
     provider: "anthropic",
@@ -297,6 +306,15 @@ const CATALOG = [
     displayName: "Claude Opus 5",
     enabled: true,
     openRouterModelId: "anthropic/claude-opus-5",
+  },
+  {
+    key: "anthropic_claude_sonnet_5_6",
+    slug: "sonnet-5-6",
+    provider: "anthropic",
+    modelId: "claude-sonnet-5-6",
+    displayName: "Claude Sonnet 5.6",
+    enabled: true,
+    openRouterModelId: "anthropic/claude-sonnet-5.6",
   },
   {
     key: "anthropic_claude_sonnet_5_5",
