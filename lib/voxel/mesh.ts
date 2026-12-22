@@ -49,7 +49,7 @@ export type VoxelMeshStageEvent = {
   blockCount?: number;
 };
 
-type CreateVoxelGroupAsyncOpts = {
+export type CreateVoxelGroupAsyncOpts = {
   signal?: AbortSignal;
   onProgress?: (progress: BuildProgress) => void;
   onStage?: (event: VoxelMeshStageEvent) => void;

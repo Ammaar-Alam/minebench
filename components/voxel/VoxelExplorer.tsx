@@ -12,7 +12,6 @@ import { fetchBuildVariant } from "@/lib/arena/clientBuildFetch";
 import { readBuildVariantPayload } from "@/lib/arena/clientBuildResponse";
 import { readClientErrorResponse } from "@/lib/clientErrorResponse";
 import { getPalette } from "@/lib/blocks/palettes";
-import { VOXEL_VIEWER_WEBGL_ERROR } from "@/lib/voxel/errors";
 import { enableExplorerFog, enableExplorerSkyGradient } from "@/lib/voxel/explorerFog";
 import { enableExplorerShadows } from "@/lib/voxel/explorerShadows";
 import { parseExplorerBuildId } from "@/lib/voxel/explorerBuildId";
@@ -33,9 +32,9 @@ import {
   renderExplorerBloomOverlay,
   setExplorerWorldFog,
 } from "@/lib/voxel/explorerLighting";
-import { createVoxelGroupAsync } from "@/lib/voxel/mesh";
 import type { VoxelGroup } from "@/lib/voxel/meshTypes";
-import { createVoxelWorldScene, isVoxelWorldScene } from "@/lib/voxel/worldScene";
+import { createVoxelScene, isVoxelWorldScene } from "@/lib/voxel/worldScene";
+import { createViewerRenderer, disposeViewerRenderer, loadAtlasTexture } from "@/lib/voxel/viewerRenderer";
 import { renderWorldQuadDepth } from "@/lib/voxel/worldQuadGeometry";
 import {
   voxelBuildBlockCount,
@@ -86,25 +85,12 @@ const WORLD_STREAM_UPDATE_DISTANCE = 24;
 const EXPLORER_KEY_CLASS = "mb-kbd inline-flex h-5 min-w-5 items-center justify-center rounded border-current bg-transparent px-1 py-0 text-[10px] leading-none text-inherit";
 const EXPLORER_HINT_CLASS = "flex h-11 flex-col items-center justify-center gap-1";
 
-let explorerAtlasPromise: Promise<THREE.Texture> | null = null;
 
 type LoadedBuild = Pick<VoxelExplorerBuild, "checksum" | "palette" | "voxelBuild">;
 type ExplorerBuildOption = Pick<
   VoxelExplorerBuild,
   "id" | "model" | "prompt" | "blockCount" | "source"
 >;
-
-function loadAtlasTexture(): Promise<THREE.Texture> {
-  if (explorerAtlasPromise) return explorerAtlasPromise;
-  const promise = new Promise<THREE.Texture>((resolve, reject) => {
-    new THREE.TextureLoader().load("/textures/atlas.png", resolve, undefined, reject);
-  }).catch((error) => {
-    explorerAtlasPromise = null;
-    throw error;
-  });
-  explorerAtlasPromise = promise;
-  return promise;
-}
 
 async function fetchExplorerBuild(buildId: string, signal: AbortSignal): Promise<LoadedBuild> {
   const target = parseExplorerBuildId(buildId);
@@ -743,16 +729,7 @@ function ExplorerScene({
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 1_000);
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        powerPreference: "high-performance",
-      });
-    } catch {
-      setError(VOXEL_VIEWER_WEBGL_ERROR);
-      return;
-    }
+    const renderer = createViewerRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(Math.max(1, mount.clientWidth), Math.max(1, mount.clientHeight), true);
     mount.appendChild(renderer.domElement);
@@ -1302,8 +1279,16 @@ function ExplorerScene({
     animationFrame = window.requestAnimationFrame(render);
 
     void (async () => {
+      const groupPromise = loadAtlasTexture().then((atlas) =>
+        createVoxelScene(build.voxelBuild, getPalette(build.palette), atlas, {
+          signal: abortController.signal,
+          cacheKey: meshCacheKey,
+          onProgress(progress) {
+            if (!disposed) setLoading(progress ? progress.stageLabel ?? "Building" : "");
+          },
+        }),
+      );
       try {
-        const atlasPromise = loadAtlasTexture();
         const worldDelivery = build.voxelBuild.world;
         const collisionPromise = createExplorerCollisionWorld(build.voxelBuild, {
           signal: abortController.signal,
@@ -1317,21 +1302,6 @@ function ExplorerScene({
               signal: abortController.signal,
               onProgress(stage) {
                 if (!disposed) setLoading(stage);
-              },
-            });
-        const atlas = await atlasPromise;
-        const groupPromise: Promise<VoxelGroup> = worldDelivery
-          ? createVoxelWorldScene(worldDelivery, getPalette(build.palette), atlas, {
-              signal: abortController.signal,
-              onProgress(progress) {
-                if (!disposed) setLoading(progress ? progress.stageLabel ?? "Loading world" : "");
-              },
-            })
-          : createVoxelGroupAsync(build.voxelBuild, getPalette(build.palette), atlas, {
-              signal: abortController.signal,
-              cacheKey: meshCacheKey,
-              onProgress(progress) {
-                if (!disposed) setLoading(progress.stageLabel ?? "Building");
               },
             });
         const [nextCollisionWorld, nextVoxelGroup, blockLightGrid] = await Promise.all([
@@ -1389,6 +1359,8 @@ function ExplorerScene({
         setLoading("");
         setReady(true);
       } catch (loadError) {
+        // the group can still finish after another step fails
+        if (!voxelGroup) void groupPromise.then((group) => group.dispose(), () => {});
         if (loadError instanceof DOMException && loadError.name === "AbortError") return;
         abortController.abort();
         if (voxelGroup) {
@@ -1449,10 +1421,7 @@ function ExplorerScene({
       atmosphere.moonMaterial.dispose();
       atmosphere.meteorTexture.dispose();
       for (const meteor of atmosphere.meteors) meteor.material.dispose();
-      try {
-        renderer.forceContextLoss();
-      } catch {}
-      renderer.dispose();
+      disposeViewerRenderer(renderer);
       renderer.domElement.remove();
     };
   }, [build, meshCacheKey]);

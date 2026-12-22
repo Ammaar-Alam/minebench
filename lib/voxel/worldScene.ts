@@ -9,11 +9,12 @@ import {
   configureAtlasTexture,
   createBucketMaterial,
   createVoxelGroupAsync,
+  type CreateVoxelGroupAsyncOpts,
   createVoxelGroupFromMeshPayload,
   disposeObject,
 } from "@/lib/voxel/mesh";
 import type { VoxelGroup } from "@/lib/voxel/meshTypes";
-import type { PackedVoxelBlocks } from "@/lib/voxel/packedBlocks";
+import type { PackedVoxelBlocks, RenderableVoxelBuild } from "@/lib/voxel/packedBlocks";
 import { isVoxelOccluder } from "@/lib/voxel/renderVisibility";
 import type { VoxelPoint } from "@/lib/voxel/types";
 import { createWorldMeshBatches, packWorldMeshBatch } from "@/lib/voxel/worldMeshSource";
@@ -497,4 +498,20 @@ export async function createVoxelWorldScene(
 
 export function isVoxelWorldScene(group: VoxelGroup | null): group is VoxelWorldScene {
   return typeof (group as VoxelWorldScene | null)?.getResidentStats === "function";
+}
+
+export async function createVoxelScene(
+  build: RenderableVoxelBuild,
+  palette: BlockDefinition[],
+  atlasTexture: THREE.Texture,
+  opts: Omit<CreateVoxelGroupAsyncOpts, "onProgress"> & VoxelWorldSceneOptions = {},
+): Promise<VoxelGroup> {
+  if (!build.world) return createVoxelGroupAsync(build, palette, atlasTexture, opts);
+  const world = { strategy: "worker", cacheStatus: "disabled" } as const;
+  opts.onStage?.({ stage: "mesh_started", ...world });
+  const scene = await createVoxelWorldScene(build.world, palette, atlasTexture, opts);
+  const { blockCount } = scene.stats;
+  opts.onStage?.({ stage: "mesh_payload_complete", ...world, blockCount });
+  opts.onStage?.({ stage: "three_group_complete", ...world, blockCount });
+  return scene;
 }

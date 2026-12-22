@@ -6,7 +6,6 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { BlockDefinition } from "@/lib/blocks/palettes";
 import { getPalette } from "@/lib/blocks/palettes";
 import {
-  createVoxelGroupAsync,
   type VoxelMeshCacheStatus,
   type VoxelMeshStrategy,
   type VoxelViewerBuildMetrics,
@@ -18,8 +17,8 @@ import {
   voxelBuildBlocksRef,
   type RenderableVoxelBuild,
 } from "@/lib/voxel/packedBlocks";
-import { createVoxelWorldScene, isVoxelWorldScene } from "@/lib/voxel/worldScene";
-import { VOXEL_VIEWER_WEBGL_ERROR } from "@/lib/voxel/errors";
+import { createVoxelScene, isVoxelWorldScene } from "@/lib/voxel/worldScene";
+import { createViewerRenderer, disposeViewerRenderer, loadAtlasTexture } from "@/lib/voxel/viewerRenderer";
 import {
   fitStillView,
   fitDistanceToRotatingBounds,
@@ -69,7 +68,6 @@ export type VoxelViewerHandle = {
   }) => HTMLCanvasElement | null;
 };
 
-let atlasPromise: Promise<THREE.Texture> | null = null;
 const EXPORT_CAPTURE_PIXEL_RATIO = 2;
 let viewerSpinPreference = true;
 const viewerSpinPreferenceListeners = new Set<(enabled: boolean) => void>();
@@ -175,15 +173,6 @@ function applyGridTheme(grid: THREE.GridHelper, theme: ViewerTheme) {
   // Subtle in light mode; slightly stronger in dark mode to remain visible.
   set(centerMat, { color: centerColor, opacity: isDark ? 0.55 : 0.45 });
   set(gridMat, { color: minorColor, opacity: isDark ? 0.35 : 0.28 });
-}
-
-function loadAtlasTexture(): Promise<THREE.Texture> {
-  if (atlasPromise) return atlasPromise;
-  atlasPromise = new Promise((resolve, reject) => {
-    const loader = new THREE.TextureLoader();
-    loader.load("/textures/atlas.png", resolve, undefined, reject);
-  });
-  return atlasPromise;
 }
 
 type BuildBounds = { box: THREE.Box3; center: THREE.Vector3; radius: number };
@@ -531,12 +520,7 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
     if (existing) return existing;
 
     const canvas = document.createElement("canvas");
-    const renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: true,
-      alpha: true,
-      powerPreference: "high-performance",
-    });
+    const renderer = createViewerRenderer({ canvas, antialias: true, alpha: true });
     renderer.setPixelRatio(EXPORT_CAPTURE_PIXEL_RATIO);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     exportRendererRef.current = renderer;
@@ -735,44 +719,30 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
           stageLabel: progress.stageLabel ?? "Placing blocks",
         } : null);
       };
-      let vg: VoxelGroup;
-      if (buildSnapshot.world) {
-        meshStarted = true;
-        meshStrategy = "worker";
-        meshCacheStatus = "disabled";
-        buildTrace.mark("mesh_started");
-        vg = await createVoxelWorldScene(buildSnapshot.world, paletteSnapshot, tex, {
-          signal: controller.signal,
-          onProgress: progress,
-        });
-        buildTrace.mark("mesh_payload_complete");
-        buildTrace.mark("three_group_complete");
-      } else {
-        vg = await createVoxelGroupAsync(buildSnapshot, paletteSnapshot, tex, {
-          signal: controller.signal,
-          blockLimit,
-          cacheKey: meshCacheKeySnapshot,
-          compact: latest.compactMesh,
-          premeshedPayloadPromise,
-          onPremeshedPayloadConsumed: latest.onPremeshedPayloadConsumed ?? undefined,
-          yieldAfterMs: computeBuildYieldAfterMs(blockLimit),
-          onStage(event) {
-            meshStrategy = event.strategy;
-            if (event.cacheStatus) meshCacheStatus = event.cacheStatus;
-            if (event.stage === "mesh_started") {
-              if (!meshStarted) {
-                meshStarted = true;
-                buildTrace.mark("mesh_started");
-              }
-            } else if (event.stage === "mesh_payload_complete") {
-              buildTrace.mark("mesh_payload_complete");
-            } else {
-              buildTrace.mark("three_group_complete");
+      const vg = await createVoxelScene(buildSnapshot, paletteSnapshot, tex, {
+        signal: controller.signal,
+        blockLimit,
+        cacheKey: meshCacheKeySnapshot,
+        compact: latest.compactMesh,
+        premeshedPayloadPromise,
+        onPremeshedPayloadConsumed: latest.onPremeshedPayloadConsumed ?? undefined,
+        yieldAfterMs: computeBuildYieldAfterMs(blockLimit),
+        onStage(event) {
+          meshStrategy = event.strategy;
+          if (event.cacheStatus) meshCacheStatus = event.cacheStatus;
+          if (event.stage === "mesh_started") {
+            if (!meshStarted) {
+              meshStarted = true;
+              buildTrace.mark("mesh_started");
             }
-          },
-          onProgress: progress,
-        });
-      }
+          } else if (event.stage === "mesh_payload_complete") {
+            buildTrace.mark("mesh_payload_complete");
+          } else {
+            buildTrace.mark("three_group_complete");
+          }
+        },
+        onProgress: progress,
+      });
 
       if (controller.signal.aborted) {
         vg.dispose();
@@ -1136,16 +1106,7 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
     camera.position.set(10, 8, 10);
 
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: !isMobileViewerEnv(),
-        alpha: true,
-        powerPreference: "high-performance",
-      });
-    } catch {
-      throw new Error(VOXEL_VIEWER_WEBGL_ERROR);
-    }
+    const renderer = createViewerRenderer({ antialias: !isMobileViewerEnv(), alpha: true });
     // mobile retina is much more fragment-shader bound; cap lower to keep memory + frame time down
     let fullPixelRatio = getViewerPixelRatio();
     renderer.setPixelRatio(fullPixelRatio);
@@ -1379,16 +1340,9 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
       if (Array.isArray(grid.material)) grid.material.forEach((m) => m.dispose());
       else grid.material.dispose();
 
-      // Aggressively release the WebGL context when cycling through many viewers (mobile browsers are strict).
-      try {
-        renderer.forceContextLoss();
-      } catch {}
-      renderer.dispose();
+      disposeViewerRenderer(renderer);
       if (exportRendererRef.current) {
-        try {
-          exportRendererRef.current.forceContextLoss();
-        } catch {}
-        exportRendererRef.current.dispose();
+        disposeViewerRenderer(exportRendererRef.current);
         exportRendererRef.current = null;
       }
       tapStartRef.current = null;
