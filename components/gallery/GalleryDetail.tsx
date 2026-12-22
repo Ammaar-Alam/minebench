@@ -21,7 +21,7 @@ import type { RenderableVoxelBuild } from "@/lib/voxel/packedBlocks";
 type GallerySort = "top" | "new" | "official";
 
 const SandboxGifExportButton = dynamic(
-  () => import("@/components/sandbox/SandboxGifExportButton").then((module) => module.SandboxGifExportButton),
+  () => import("@/components/voxel/SandboxGifExportButton").then((module) => module.SandboxGifExportButton),
   {
     ssr: false,
     loading: () => <button type="button" disabled className="mb-btn mb-btn-ghost h-8 px-2 text-xs text-muted">GIF</button>,

@@ -1,26 +1,24 @@
 import { applyPalette, quantize } from "gifenc";
 import { createOffsetGifEncoder } from "./gifenc-offset";
 
-type WorkerStart = { type: "start" };
-type WorkerPalette = { type: "palette"; samples: ArrayBuffer[] };
-type WorkerFrame = {
-  type: "frame";
-  frameIndex: number;
-  width: number;
-  height: number;
-  delay: number;
-  pixels: ArrayBuffer;
-};
-type WorkerFinish = { type: "finish" };
-type WorkerCancel = { type: "cancel" };
+export type GifWorkerRequest =
+  | { type: "start" }
+  | { type: "palette"; samples: ArrayBuffer[] }
+  | {
+      type: "frame";
+      frameIndex: number;
+      width: number;
+      height: number;
+      delay: number;
+      pixels: ArrayBuffer;
+    }
+  | { type: "finish" };
 
-type InMessage = WorkerStart | WorkerPalette | WorkerFrame | WorkerFinish | WorkerCancel;
-
-type OutReady = { type: "ready" };
-type OutAck = { type: "ack"; frameIndex: number };
-type OutResult = { type: "result"; bytes: ArrayBuffer };
-type OutError = { type: "error"; message: string };
-type OutMessage = OutReady | OutAck | OutResult | OutError;
+export type GifWorkerResponse =
+  | { type: "ready" }
+  | { type: "ack"; frameIndex: number }
+  | { type: "result"; bytes: ArrayBuffer }
+  | { type: "error"; message: string };
 
 type Encoder = ReturnType<typeof createOffsetGifEncoder>;
 type Palette = number[][];
@@ -45,9 +43,9 @@ function reset() {
   previousIndex = null;
 }
 
-function post(msg: OutMessage, transfer?: Transferable[]) {
+function post(msg: GifWorkerResponse, transfer?: Transferable[]) {
   const workerSelf = self as unknown as {
-    postMessage: (message: OutMessage, transfer?: Transferable[]) => void;
+    postMessage: (message: GifWorkerResponse, transfer?: Transferable[]) => void;
   };
   if (transfer && transfer.length > 0) {
     workerSelf.postMessage(msg, transfer);
@@ -124,18 +122,12 @@ function extractSubIndex(
   return subIndex;
 }
 
-self.onmessage = (event: MessageEvent<InMessage>) => {
+self.onmessage = (event: MessageEvent<GifWorkerRequest>) => {
   const msg = event.data;
   try {
     if (msg.type === "start") {
       reset();
       encoder = createOffsetGifEncoder();
-      post({ type: "ready" });
-      return;
-    }
-
-    if (msg.type === "cancel") {
-      reset();
       post({ type: "ready" });
       return;
     }
@@ -233,5 +225,3 @@ self.onmessage = (event: MessageEvent<InMessage>) => {
     post({ type: "error", message });
   }
 };
-
-export {};

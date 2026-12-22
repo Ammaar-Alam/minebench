@@ -35,7 +35,7 @@ import { ModelLateralNav, PromptLateralNav } from "@/components/leaderboard/Late
 import {
   SandboxGifExportButton,
   type SandboxGifExportTarget,
-} from "@/components/sandbox/SandboxGifExportButton";
+} from "@/components/voxel/SandboxGifExportButton";
 import { getConsistencyBand, getConsistencyLabel } from "@/lib/arena/consistencyBands";
 import { ModelBenchmarkDetails } from "@/components/leaderboard/ModelBenchmarkDetails";
 import { buildLeaderboardBuildPath } from "@/lib/deepLinks";

@@ -11,6 +11,7 @@ import {
 } from "@/lib/voxel/packedBlocks";
 import type { SerializedMeshBucket } from "@/lib/voxel/meshBuckets";
 import { ATLAS_SAMPLE_GLSL } from "@/lib/voxel/atlasSampling";
+import { yieldToMainThread } from "@/lib/yieldToMainThread";
 import { getCachedMeshPayload, setCachedMeshPayload } from "@/lib/voxel/meshPayloadCache";
 import { copyVoxelMeshFacts } from "@/lib/voxel/meshFacts";
 import type { SerializedBuildBounds, VoxelGroup, VoxelMeshFacts, VoxelMeshPayload } from "@/lib/voxel/meshTypes";
@@ -76,7 +77,6 @@ const MESH_WORKER_TIMEOUT_MS = Number.parseInt(
   10,
 );
 
-
 // normals, uvs, and colours are stored as normalized integers, so they are
 // declared normalized here and read back at full range in the shader
 function buildGeometryFromSerialized(
@@ -115,24 +115,6 @@ export function disposeObject(obj: THREE.Object3D) {
 function nowMs(): number {
   // `performance.now()` is higher resolution in the browser; fall back for non-browser contexts.
   return typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
-}
-
-async function yieldToMainThread(): Promise<void> {
-  const schedulerApi = (globalThis as typeof globalThis & {
-    scheduler?: { yield?: () => Promise<void> };
-  }).scheduler;
-  if (typeof schedulerApi?.yield === "function") {
-    await schedulerApi.yield();
-    return;
-  }
-  await new Promise<void>((resolve) => {
-    setTimeout(() => resolve(), 0);
-  });
-}
-
-function throwIfAborted(signal?: AbortSignal): void {
-  if (!signal) return;
-  if (signal.aborted) throw new DOMException("Aborted", "AbortError");
 }
 
 const WATER_TEXTURE_KEY = "water_still";
@@ -279,7 +261,6 @@ function deserializeBounds(bounds: SerializedBuildBounds) {
   const radius = Number.isFinite(bounds.radius) && bounds.radius > 0 ? bounds.radius : 0.001;
   return { box, center, radius };
 }
-
 
 function getUsableMeshFacts(
   build: RenderableVoxelBuild,
@@ -476,7 +457,7 @@ async function createVoxelGroupAsyncLocal(
   opts?: CreateVoxelGroupAsyncOpts,
   strategy: VoxelMeshStrategy = "local",
 ): Promise<VoxelGroup> {
-  throwIfAborted(opts?.signal);
+  opts?.signal?.throwIfAborted();
   const yieldAfterMs = Number.isFinite(opts?.yieldAfterMs)
     ? Math.max(1, opts?.yieldAfterMs ?? 12)
     : 12;
@@ -490,7 +471,7 @@ async function createVoxelGroupAsyncLocal(
   );
   let step = steps.next();
   while (!step.done) {
-    throwIfAborted(opts?.signal);
+    opts?.signal?.throwIfAborted();
     if (nowMs() - lastYieldAt >= yieldAfterMs) {
       opts?.onProgress?.(step.value);
       await yieldToMainThread();
@@ -505,7 +486,7 @@ async function createVoxelGroupAsyncLocal(
     cacheStatus: "not-used",
     blockCount: payload.filteredBlockCount,
   });
-  throwIfAborted(opts?.signal);
+  opts?.signal?.throwIfAborted();
   return createVoxelGroupFromMeshPayload(payload, atlasTexture);
 }
 
@@ -535,7 +516,7 @@ export async function createVoxelGroupAsync(
         cacheStatus: "prewarm-hit",
         blockCount: payload.filteredBlockCount,
       });
-      throwIfAborted(opts?.signal);
+      opts?.signal?.throwIfAborted();
       const group = createVoxelGroupFromMeshPayload(payload, atlasTexture);
       opts?.onStage?.({
         stage: "three_group_complete",
@@ -584,7 +565,7 @@ export async function createVoxelGroupAsync(
       cacheStatus,
       blockCount: payload.filteredBlockCount,
     });
-    throwIfAborted(opts?.signal);
+    opts?.signal?.throwIfAborted();
     const group = createVoxelGroupFromMeshPayload(payload, atlasTexture);
     opts?.onStage?.({
       stage: "three_group_complete",

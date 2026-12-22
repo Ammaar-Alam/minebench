@@ -13,7 +13,7 @@ import {
 import {
   SandboxGifExportButton,
   type SandboxGifExportTarget,
-} from "@/components/sandbox/SandboxGifExportButton";
+} from "@/components/voxel/SandboxGifExportButton";
 import type { VoxelViewerHandle } from "@/components/voxel/VoxelViewer";
 import { formatVoxelLoadingMessage } from "@/components/voxel/VoxelLoadingHud";
 import { VoxelViewerCard } from "@/components/voxel/VoxelViewerCard";

@@ -2,7 +2,9 @@
 
 import type { RefObject } from "react";
 import { useEffect, useId, useRef, useState } from "react";
+import type { GifWorkerRequest, GifWorkerResponse } from "@/components/voxel/gifenc.worker";
 import type { VoxelViewerHandle } from "@/components/voxel/VoxelViewer";
+import { downloadBlob } from "@/lib/browserDownload";
 import { formatBuildDuration, formatBuildJsonSize } from "@/lib/buildMetrics";
 import {
   getSandboxGifExportPanelGrid,
@@ -237,14 +239,6 @@ function waitForNextPaint() {
   });
 }
 
-function createAbortError() {
-  return new DOMException("Aborted", "AbortError");
-}
-
-function throwIfAborted(signal?: AbortSignal) {
-  if (signal?.aborted) throw createAbortError();
-}
-
 function wrapTextLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
   const clean = text.replace(/\s+/g, " ").trim();
   if (!clean) return [];
@@ -470,7 +464,7 @@ async function optimizeGifBlobForDownload(
   signal?: AbortSignal,
   opts: { enforceTarget?: boolean } = {},
 ): Promise<Blob> {
-  throwIfAborted(signal);
+  signal?.throwIfAborted();
   if (!shouldTryGifOptimization(input, opts.enforceTarget)) return input;
 
   try {
@@ -478,16 +472,16 @@ async function optimizeGifBlobForDownload(
       import("gifsicle-wasm-browser"),
       input.arrayBuffer(),
     ]);
-    throwIfAborted(signal);
+    signal?.throwIfAborted();
 
     const runOptimize = async (command: string) => {
-      throwIfAborted(signal);
+      signal?.throwIfAborted();
       const outputs = await gifsicle.run({
         input: [{ file: inputBytes.slice(0), name: "in.gif" }],
         command: [`${command} in.gif -o /out/out.gif`],
         isStrict: true,
       });
-      throwIfAborted(signal);
+      signal?.throwIfAborted();
       return outputs.find((file) => file.name.toLowerCase().endsWith(".gif")) ?? null;
     };
 
@@ -749,7 +743,7 @@ async function buildPaletteSamples(
   rotationBases: GifExportRotationBases,
   signal?: AbortSignal,
 ) {
-  throwIfAborted(signal);
+  signal?.throwIfAborted();
   const sampleSize = getPaletteSampleSize(profile, runtime.paletteSampleLongEdge);
   const sampleCanvas = document.createElement("canvas");
   sampleCanvas.width = sampleSize.width;
@@ -773,7 +767,7 @@ async function buildPaletteSamples(
   const sampleFrames = buildPaletteSampleFrames(runtime.frameCount, runtime.paletteSampleCount);
 
   for (let idx = 0; idx < sampleFrames.length; idx += 1) {
-    throwIfAborted(signal);
+    signal?.throwIfAborted();
     const frame = sampleFrames[idx];
     const t = runtime.frameCount > 0 ? frame / runtime.frameCount : 0;
     renderCompositeFrame(sampleCtx, layout, targets, rotationBases, t * Math.PI * 2);
@@ -781,7 +775,7 @@ async function buildPaletteSamples(
     samples.push(pixels.buffer);
     if (idx > 0 && idx % 4 === 0) {
       await waitForNextPaint();
-      throwIfAborted(signal);
+      signal?.throwIfAborted();
     }
   }
 
@@ -797,7 +791,7 @@ async function buildGifBlob(
   onProgress?: (done: number, total: number) => void,
   signal?: AbortSignal,
 ) {
-  throwIfAborted(signal);
+  signal?.throwIfAborted();
   const { width, height } = profile;
 
   const frameCanvas = document.createElement("canvas");
@@ -809,13 +803,8 @@ async function buildGifBlob(
   frameCtx.imageSmoothingQuality = "high";
   const rotationBases = getExportRotationBases(targets);
 
-  type WorkerOut =
-    | { type: "ready" }
-    | { type: "ack"; frameIndex: number }
-    | { type: "result"; bytes: ArrayBuffer }
-    | { type: "error"; message: string };
-
   const worker = new Worker(new URL("./gifenc.worker.ts", import.meta.url));
+  const send = (message: GifWorkerRequest, transfer: Transferable[] = []) => worker.postMessage(message, transfer);
   const ackWaiters = new Map<number, { resolve: () => void; reject: (err: Error) => void }>();
 
   let resolveReady: (() => void) | null = null;
@@ -843,9 +832,9 @@ async function buildGifBlob(
     rejectReady?.(err);
     rejectResult?.(err);
   };
-  const onAbort = () => failAll(createAbortError());
+  const onAbort = () => failAll(new DOMException("Aborted", "AbortError"));
 
-  worker.onmessage = (event: MessageEvent<WorkerOut>) => {
+  worker.onmessage = (event: MessageEvent<GifWorkerResponse>) => {
     const msg = event.data;
     if (!msg || typeof msg !== "object") return;
 
@@ -878,16 +867,16 @@ async function buildGifBlob(
 
   try {
     signal?.addEventListener("abort", onAbort, { once: true });
-    throwIfAborted(signal);
-    worker.postMessage({ type: "start" });
+    signal?.throwIfAborted();
+    send({ type: "start" });
     await readyPromise;
-    throwIfAborted(signal);
+    signal?.throwIfAborted();
 
     const paletteSamples = await buildPaletteSamples(targets, format, profile, runtime, rotationBases, signal);
-    throwIfAborted(signal);
+    signal?.throwIfAborted();
     if (workerError) throw workerError;
     if (paletteSamples.length > 0) {
-      worker.postMessage({ type: "palette", samples: paletteSamples }, paletteSamples);
+      send({ type: "palette", samples: paletteSamples }, paletteSamples);
     }
 
     const layout = buildExportLayout(
@@ -904,7 +893,7 @@ async function buildGifBlob(
     let completed = 0;
 
     for (let frame = 0; frame < runtime.frameCount; frame += 1) {
-      throwIfAborted(signal);
+      signal?.throwIfAborted();
       const t = runtime.frameCount > 0 ? frame / runtime.frameCount : 0;
       renderCompositeFrame(frameCtx, layout, targets, rotationBases, t * Math.PI * 2);
 
@@ -913,7 +902,7 @@ async function buildGifBlob(
       const ackPromise = new Promise<void>((resolve, reject) => {
         ackWaiters.set(frame, { resolve, reject });
       });
-      worker.postMessage(
+      send(
         {
           type: "frame",
           frameIndex: frame,
@@ -934,21 +923,21 @@ async function buildGifBlob(
       if (inFlight.length >= MAX_IN_FLIGHT_FRAMES) {
         await inFlight[0];
         inFlight.shift();
-        throwIfAborted(signal);
+        signal?.throwIfAborted();
       }
 
       if (frame > 0 && frame % YIELD_EVERY_FRAMES === 0) {
         await waitForNextPaint();
-        throwIfAborted(signal);
+        signal?.throwIfAborted();
       }
     }
 
     if (inFlight.length) await Promise.all(inFlight);
-    throwIfAborted(signal);
+    signal?.throwIfAborted();
 
-    worker.postMessage({ type: "finish" });
+    send({ type: "finish" });
     const bytes = await resultPromise;
-    throwIfAborted(signal);
+    signal?.throwIfAborted();
     return new Blob([bytes], { type: "image/gif" });
   } finally {
     signal?.removeEventListener("abort", onAbort);
@@ -965,10 +954,10 @@ async function buildMp4Blob(
   onProgress?: (done: number, total: number) => void,
   signal?: AbortSignal,
 ) {
-  throwIfAborted(signal);
+  signal?.throwIfAborted();
   const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, Quality, canEncodeVideo } =
     await import("mediabunny");
-  throwIfAborted(signal);
+  signal?.throwIfAborted();
 
   const { width, height } = profile;
   const quality = new Quality({
@@ -1022,7 +1011,7 @@ async function buildMp4Blob(
   try {
     await output.start();
     for (let frame = 0; frame < runtime.frameCount; frame += 1) {
-      throwIfAborted(signal);
+      signal?.throwIfAborted();
       const t = frame / runtime.frameCount;
       renderCompositeFrame(frameCtx, layout, targets, rotationBases, t * Math.PI * 2, true);
       await videoSource.add(frame / runtime.frameRate, frameDuration);
@@ -1030,13 +1019,13 @@ async function buildMp4Blob(
 
       if (frame > 0 && frame % YIELD_EVERY_FRAMES === 0) {
         await waitForNextPaint();
-        throwIfAborted(signal);
+        signal?.throwIfAborted();
       }
     }
 
     videoSource.close();
     await output.finalize();
-    throwIfAborted(signal);
+    signal?.throwIfAborted();
     const buffer = output.target.buffer;
     if (!buffer) throw new Error("MP4 export finished without video data");
     return new Blob([buffer], { type: "video/mp4" });
@@ -1046,21 +1035,6 @@ async function buildMp4Blob(
     }
     throw error;
   }
-}
-
-function triggerDownload(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
-  a.rel = "noopener";
-  a.style.display = "none";
-  document.body.appendChild(a);
-  a.click();
-  window.setTimeout(() => {
-    a.remove();
-    URL.revokeObjectURL(url);
-  }, 60_000);
 }
 
 function FormatIcon({ format }: { format: GifExportFormat }) {
@@ -1219,7 +1193,7 @@ export function SandboxGifExportButton({ targets, promptText, label, iconOnly, e
             if (idx === profiles.length - 1) throw err;
             console.warn("[media-export] MP4 profile skipped", profile, err);
             await waitForNextPaint();
-            throwIfAborted(abortController.signal);
+            abortController.signal.throwIfAborted();
           }
         }
       } else {
@@ -1249,7 +1223,7 @@ export function SandboxGifExportButton({ targets, promptText, label, iconOnly, e
             if (idx === profiles.length - 1) throw err;
             console.warn("[media-export] GIF profile skipped", profile, err);
             await waitForNextPaint();
-            throwIfAborted(abortController.signal);
+            abortController.signal.throwIfAborted();
             continue;
           }
 
@@ -1259,7 +1233,7 @@ export function SandboxGifExportButton({ targets, promptText, label, iconOnly, e
             idx < profiles.length - 1
           ) {
             await waitForNextPaint();
-            throwIfAborted(abortController.signal);
+            abortController.signal.throwIfAborted();
             continue;
           }
 
@@ -1302,8 +1276,8 @@ export function SandboxGifExportButton({ targets, promptText, label, iconOnly, e
             ? "viewer"
             : "wide";
       const fileName = `minebench-${typeToken}-${formatToken}-${modelToken}-${promptToken}-${stamp}.${fileType}`;
-      throwIfAborted(abortController.signal);
-      triggerDownload(finalBlob, fileName);
+      abortController.signal.throwIfAborted();
+      downloadBlob(finalBlob, fileName);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
       const message = err instanceof Error ? err.message : "Export failed";

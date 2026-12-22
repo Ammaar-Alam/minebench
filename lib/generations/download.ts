@@ -1,3 +1,5 @@
+import { downloadBlob } from "@/lib/browserDownload";
+
 const LARGE_JSON_BYTES = 64 * 1024 * 1024;
 
 type WritableFile = WritableStream<Uint8Array> & {
@@ -71,18 +73,6 @@ export async function expandSavedGenerationResponse(
   );
 }
 
-function triggerJsonDownload(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.rel = "noopener";
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1_500);
-}
-
 export async function downloadSavedGenerationJson(args: {
   url: string;
   fileName: string;
@@ -114,7 +104,7 @@ export async function downloadSavedGenerationJson(args: {
       const blob = await new Response(stream, {
         headers: { "Content-Type": "application/json" },
       }).blob();
-      triggerJsonDownload(blob, args.fileName);
+      downloadBlob(blob, args.fileName);
     }
     return "saved";
   } catch (error) {

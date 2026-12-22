@@ -5,6 +5,7 @@ import {
   type RenderableVoxelBuild,
 } from "@/lib/voxel/packedBlocks";
 import { isVoxelOccluder } from "@/lib/voxel/renderVisibility";
+import { yieldToMainThread } from "@/lib/yieldToMainThread";
 
 const BLOCK_LIGHT_MAX_LEVEL = 15;
 const BLOCK_LIGHT_OCCLUDER = 0x80;
@@ -30,20 +31,6 @@ type ExplorerLightingOptions = {
   signal?: AbortSignal;
   onProgress?: (stage: string) => void;
 };
-
-function throwIfAborted(signal?: AbortSignal) {
-  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-}
-
-async function yieldToMainThread(signal?: AbortSignal) {
-  throwIfAborted(signal);
-  const schedulerApi = (globalThis as typeof globalThis & {
-    scheduler?: { yield?: () => Promise<void> };
-  }).scheduler;
-  if (typeof schedulerApi?.yield === "function") await schedulerApi.yield();
-  else await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  throwIfAborted(signal);
-}
 
 function blockFlags(type: string): number {
   return (

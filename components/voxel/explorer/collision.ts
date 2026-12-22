@@ -1,5 +1,6 @@
 import { isLiquidBlock, WATER_BLOCK_ID } from "@/lib/blocks/registry";
 import { decodeBinaryVoxelBuild } from "@/lib/voxel/binaryBuild";
+import { yieldToMainThread } from "@/lib/yieldToMainThread";
 import {
   forEachConcurrent,
   parseVoxelWorldManifest,
@@ -109,21 +110,6 @@ type LoadedMixedCollisionRegion = {
   solids: Uint8Array | null;
   water: Uint8Array | null;
 };
-
-function throwIfAborted(signal?: AbortSignal) {
-  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-}
-
-async function yieldToMainThread() {
-  const schedulerApi = (globalThis as typeof globalThis & {
-    scheduler?: { yield?: () => Promise<void> };
-  }).scheduler;
-  if (typeof schedulerApi?.yield === "function") {
-    await schedulerApi.yield();
-    return;
-  }
-  await new Promise<void>((resolve) => setTimeout(resolve, 0));
-}
 
 function setBit(bits: Uint8Array, index: number) {
   bits[index >>> 3] |= 1 << (index & 7);
@@ -352,7 +338,7 @@ async function createVoxelWorldCollisionWorld(
 
   const readPage = async (pageRef: VoxelWorldRegionPageRef): Promise<VoxelWorldRegionPage> => {
     const bytes = await readVoxelWorldPartBytes(delivery, pageRef.data, opts?.signal);
-    throwIfAborted(opts?.signal);
+    opts?.signal?.throwIfAborted();
     const decoded = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
     const page = parseVoxelWorldRegionPage(decoded, {
       gridSize: manifest.gridSize,
@@ -371,7 +357,7 @@ async function createVoxelWorldCollisionWorld(
   };
 
   const loadNear = async (rawX: number, rawZ: number, radius: number, rawY?: number) => {
-    throwIfAborted(opts?.signal);
+    opts?.signal?.throwIfAborted();
     const nextBounds = loadBoundsAround(transform, rawX, rawZ, radius, rawY);
     const distance = (cells: CellBounds) => distanceToCells(cells, rawX, rawY ?? transform.bounds.maxY, rawZ);
     const wantedPages = new Set(pageRefs
@@ -423,14 +409,14 @@ async function createVoxelWorldCollisionWorld(
     let lastYield = performance.now();
     // unloaded regions are solid so stay ahead of a falling player
     await forEachConcurrent(wantedMixed, rawY == null ? 1 : WORLD_COLLISION_LOAD_CONCURRENCY, async (region) => {
-      throwIfAborted(opts?.signal);
+      opts?.signal?.throwIfAborted();
       await loadMixedRegion(region);
       if (performance.now() - lastYield >= 8) {
         await yieldToMainThread();
         lastYield = performance.now();
       }
     });
-    throwIfAborted(opts?.signal);
+    opts?.signal?.throwIfAborted();
   };
 
   const centerRawX = Math.floor(transform.centerX);
@@ -448,7 +434,7 @@ async function createVoxelWorldCollisionWorld(
         .filter((region) => containsColumn(regionCellBounds(region), rawX, rawZ))
         .sort((a, b) => b.origin.y + b.size.y - a.origin.y - a.size.y);
       for (const region of candidates) {
-        throwIfAborted(opts?.signal);
+        opts?.signal?.throwIfAborted();
         const cells = regionCellBounds(region);
         const upperTop = cells.maxY + 1 - transform.originY;
         if (top !== null && upperTop <= top) break;
@@ -459,7 +445,7 @@ async function createVoxelWorldCollisionWorld(
         let loaded = loadedMixedRegions.get(region.key);
         if (!loaded) {
           const bytes = await readVoxelWorldPartBytes(delivery, region.data, opts?.signal);
-          throwIfAborted(opts?.signal);
+          opts?.signal?.throwIfAborted();
           loaded = buildLoadedMixedCollisionRegion(region, bytes);
           await yieldToMainThread();
         }
@@ -481,7 +467,7 @@ async function createVoxelWorldCollisionWorld(
       await inspectRegions((await readPage(page)).regions);
       await yieldToMainThread();
     }
-    throwIfAborted(opts?.signal);
+    opts?.signal?.throwIfAborted();
     return top;
   };
 
@@ -587,7 +573,7 @@ export async function createExplorerCollisionWorld(
 
     if ((i + 1) % YIELD_EVERY_BLOCKS === 0) {
       opts?.onProgress?.({ processedBlocks: i + 1, totalBlocks: blockCount * 2 });
-      throwIfAborted(opts?.signal);
+      opts?.signal?.throwIfAborted();
       await yieldToMainThread();
     }
   }
@@ -632,11 +618,11 @@ export async function createExplorerCollisionWorld(
         processedBlocks: blockCount + i + 1,
         totalBlocks: blockCount * 2,
       });
-      throwIfAborted(opts?.signal);
+      opts?.signal?.throwIfAborted();
       await yieldToMainThread();
     }
   }
-  throwIfAborted(opts?.signal);
+  opts?.signal?.throwIfAborted();
   opts?.onProgress?.({ processedBlocks: blockCount * 2, totalBlocks: blockCount * 2 });
 
   // Meshes are centered on X/Z and shifted to minY, so collision and spawn use

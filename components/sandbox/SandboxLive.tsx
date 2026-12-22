@@ -22,7 +22,7 @@ import {
 import {
   SandboxGifExportButton,
   type SandboxGifExportTarget,
-} from "@/components/sandbox/SandboxGifExportButton";
+} from "@/components/voxel/SandboxGifExportButton";
 import type { VoxelViewerHandle } from "@/components/voxel/VoxelViewer";
 import { VoxelViewerCard } from "@/components/voxel/VoxelViewerCard";
 import { GenerationPreflightDialog } from "@/components/sandbox/GenerationPreflightDialog";
@@ -36,6 +36,7 @@ import {
   saveProviderKeysToStorage,
   selectGenerationProviderKeys,
 } from "@/lib/ai/providerKeys";
+import { downloadBlob } from "@/lib/browserDownload";
 import { readClientErrorResponse } from "@/lib/clientErrorResponse";
 import { downloadSavedGenerationJson } from "@/lib/generations/download";
 import type { RenderableVoxelBuild } from "@/lib/voxel/packedBlocks";
@@ -405,17 +406,6 @@ function sanitizeFilePart(value: string) {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 48);
-}
-
-function triggerDownload(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
 }
 
 function getRawBuildJsonForExport(args: {
@@ -1010,7 +1000,7 @@ export function SandboxLive({
     const fileName = `minebench-build-${modelToken}-${promptToken}-${stamp}.json`;
     const json = typeof args.rawBuildJson === "string" ? args.rawBuildJson.trim() : "";
     if (!json) return;
-    triggerDownload(new Blob([json], { type: "application/json" }), fileName);
+    downloadBlob(new Blob([json], { type: "application/json" }), fileName);
   }
 
   function customBuildRequestModel(model: SelectedLiveModel): GenerateModelRequest {
