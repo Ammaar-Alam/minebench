@@ -35,6 +35,7 @@ import {
   type VoxelMeshPayload,
 } from "@/lib/voxel/mesh";
 import { claimArenaPremesh, type ArenaPremeshEntry } from "@/lib/arena/premesh";
+import { ARENA_VOTE_REASONS, type ArenaVoteReason } from "@/lib/arena/voteReasons";
 import { VoxelViewerCard } from "@/components/voxel/VoxelViewerCard";
 import type { VoxelViewerBuildMetrics } from "@/components/voxel/VoxelViewer";
 import { formatVoxelLoadingMessage } from "@/components/voxel/VoxelLoadingHud";
@@ -73,6 +74,10 @@ function modelRevealLabel(model: ArenaModelReveal | null | undefined): string | 
 // client deploy and needs no coordination with what storage holds.
 const BINARY_ARTIFACT_READS_ENABLED =
   (process.env.NEXT_PUBLIC_ARENA_BINARY_ARTIFACT_READS_ENABLED ?? "").trim() === "1";
+// needs stored mesh artifacts or the browser has to make them
+const COMPACT_MESHES_ENABLED =
+  BINARY_ARTIFACT_READS_ENABLED &&
+  (process.env.NEXT_PUBLIC_ARENA_COMPACT_MESHES_ENABLED ?? "").trim() === "1";
 const MATCHUP_REQUEST_TIMEOUT_MS = Number.parseInt(
   process.env.NEXT_PUBLIC_ARENA_MATCHUP_REQUEST_TIMEOUT_MS ?? "12000",
   10,
@@ -275,6 +280,7 @@ async function readMeasuredBuildVariantPayload(
       if (
         event.stage === "binary_decode_complete" ||
         event.stage === "mesh_facts_decode_complete" ||
+        event.stage === "mesh_decode_complete" ||
         event.stage === "json_decode_complete"
       ) {
         metrics.trace.mark(event.stage);
@@ -290,8 +296,8 @@ function reportBuildDeliveryMetrics(opts: {
   metrics: BuildDeliveryMetrics;
   ref: ArenaBuildRef;
   response: Response;
-  requestedFormat: "mbf1" | "v4" | "json" | "ndjson";
-  servedFormat: "mesh-facts" | "binary" | "json" | "ndjson";
+  requestedFormat: "mbq3" | "mbf1" | "v4" | "json" | "ndjson";
+  servedFormat: "mesh" | "mesh-facts" | "binary" | "json" | "ndjson";
   payload: BuildVariantResponse;
   bodyBytes: number | null;
   compressed: boolean;
@@ -303,10 +309,12 @@ function reportBuildDeliveryMetrics(opts: {
   const totalMs =
     metrics.trace.measure("total", metrics.startStage, "payload_ready") ?? 0;
   const optimized =
-    ((opts.requestedFormat === "mbf1" &&
+    (((opts.requestedFormat === "mbq3" || opts.requestedFormat === "mbf1") &&
       opts.servedFormat ===
         (blockCount >= ARENA_MESH_FACTS_MIN_BLOCKS
-          ? "mesh-facts"
+          ? opts.requestedFormat === "mbq3"
+            ? "mesh"
+            : "mesh-facts"
           : "binary")) ||
       (opts.requestedFormat === "v4" && opts.servedFormat === "binary")) &&
     (source === "artifact" || source === "artifact-redirect");
@@ -549,6 +557,7 @@ async function fetchBuildVariantSnapshot(
     redirect?: boolean;
     purpose?: BuildRequestPurpose;
     metrics?: BuildDeliveryMetrics;
+    blocksOnly?: boolean;
   },
 ): Promise<BuildVariantResponse> {
   const url = new URL(`/api/arena/builds/${encodeURIComponent(ref.buildId)}`, window.location.origin);
@@ -557,8 +566,10 @@ async function fetchBuildVariantSnapshot(
   const allowRedirect = opts?.redirect !== false && !snapshotStorageRedirectBlocked;
   if (!allowRedirect) url.searchParams.set("redirect", "0");
   const requestedFormat = BINARY_ARTIFACT_READS_ENABLED
-    ? ref.variant === "full"
-      ? "mbf1"
+    ? ref.variant === "full" && !opts?.blocksOnly
+      ? COMPACT_MESHES_ENABLED
+        ? "mbq3"
+        : "mbf1"
       : "v4"
     : "json";
   if (requestedFormat !== "json") url.searchParams.set("format", requestedFormat);
@@ -584,6 +595,7 @@ async function fetchBuildVariantSnapshot(
           redirect: false,
           purpose: opts?.purpose,
           metrics,
+          blocksOnly: opts?.blocksOnly,
         });
       }
       throw err;
@@ -594,6 +606,7 @@ async function fetchBuildVariantSnapshot(
           redirect: false,
           purpose: opts?.purpose,
           metrics,
+          blocksOnly: opts?.blocksOnly,
         });
       }
       const message = await readClientErrorResponse(res, "Couldn't load build");
@@ -616,6 +629,15 @@ async function fetchBuildVariantSnapshot(
     timed.cleanup();
     if (ownsMetrics) metrics.trace.clear();
   }
+}
+
+async function fetchLaneBlocks(lane: ArenaMatchupLane): Promise<RenderableVoxelBuild> {
+  if (!lane.buildRef) throw new Error("Couldn't load build");
+  const payload = await fetchBuildVariantSnapshot(lane.buildRef, undefined, SNAPSHOT_FETCH_TIMEOUT_MS, {
+    blocksOnly: true,
+  });
+  if (!payload.voxelBuild) throw new Error("Couldn't load build");
+  return payload.voxelBuild;
 }
 
 async function fetchBuildVariantStreamOnce(
@@ -1037,6 +1059,26 @@ function formatBuildLoadingMessage(
   return formatVoxelLoadingMessage(fullLoading ? "Retrieving full build" : "Retrieving build", progress);
 }
 
+// best effort: the vote is already saved, so a lost request only loses the reasons
+function sendVoteReasons(matchupId: string, reasons: ArenaVoteReason[]) {
+  void fetch("/api/arena/vote/reasons", {
+    method: "POST",
+    credentials: "include",
+    keepalive: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ matchupId, reasons }),
+  }).catch(() => {});
+}
+
+function shuffledVoteReasons() {
+  const reasons = [...ARENA_VOTE_REASONS];
+  for (let i = reasons.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [reasons[i], reasons[j]] = [reasons[j], reasons[i]];
+  }
+  return reasons;
+}
+
 type RevealAction = ArenaAction;
 
 type RevealState =
@@ -1272,6 +1314,11 @@ export function Arena() {
   const autoAdvanceTimeoutRef = useRef<number | null>(null);
   const stuckAutoSkipTimeoutRef = useRef<number | null>(null);
   const advanceNowRequestedAtRef = useRef<number | null>(null);
+  const [voteReasons, setVoteReasons] = useState<ArenaVoteReason[]>([]);
+  const voteReasonsRef = useRef<ArenaVoteReason[]>([]);
+  // a new order per vote, so no reason gains from always being first
+  const [voteReasonOrder, setVoteReasonOrder] = useState(() => [...ARENA_VOTE_REASONS]);
+  const voteReasonsHeldRef = useRef(false);
   const nextMatchupLoadingRef = useRef(false);
   const anonymousVoteCountRef = useRef(0);
   const arenaConversionSeenRef = useRef(false);
@@ -1461,6 +1508,20 @@ export function Arena() {
   useEffect(() => {
     revealRef.current = reveal;
   }, [reveal]);
+
+  useEffect(() => {
+    // leaving mid reveal would otherwise drop the picked reasons
+    const flush = () => {
+      const current = revealRef.current;
+      if (current.kind !== "reveal" || transitionRef.current) return;
+      if (current.action === "A" || current.action === "B") sendVoteReasons(current.matchupId, voteReasonsRef.current);
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
 
   useEffect(() => {
     if (!arenaConversionQueued || reveal.kind !== "none" || transitioning) return;
@@ -2131,7 +2192,8 @@ export function Arena() {
         cacheHydratedBuild(resolvedRef, entry);
 
         const blockCount = voxelBuildBlockCount(payload.voxelBuild);
-        if (blockCount > 0 && blockCount <= ARENA_PREMESH_MAX_BLOCK_COUNT) {
+        const { gridSize } = matchupValue[side];
+        if (!payload.voxelBuild.mesh && blockCount > 0 && blockCount <= ARENA_PREMESH_MAX_BLOCK_COUNT) {
           const warmKey = getArenaPremeshedMeshKey(matchupValue.id, side, "full");
           if (!premeshedFullMeshRef.current.has(warmKey)) {
             const warmController = new AbortController();
@@ -2144,7 +2206,13 @@ export function Arena() {
               const { payload: meshPayload } = await createVoxelMeshPayloadInWorker(
                 payload.voxelBuild!,
                 getPalette(matchupValue[side].palette === "advanced" ? "advanced" : "simple"),
-                { signal: warmController.signal, blockLimit: blockCount },
+                {
+                  signal: warmController.signal,
+                  blockLimit: blockCount,
+                  ...(COMPACT_MESHES_ENABLED
+                    ? { worldRegion: { size: { x: gridSize, y: gridSize, z: gridSize } } }
+                    : {}),
+                },
               );
               return meshPayload;
             };
@@ -2416,6 +2484,7 @@ export function Arena() {
     setTransitioning(true);
     clearAutoAdvance();
     advanceNowRequestedAtRef.current = null;
+    if (current.action === "A" || current.action === "B") sendVoteReasons(matchupId, voteReasonsRef.current);
 
     await sleepMs(TRANSITION_OUT_MS);
 
@@ -2460,6 +2529,8 @@ export function Arena() {
 
   function scheduleAutoAdvance(matchupId: string, advanceAt: number, next: ArenaMatchup) {
     clearAutoAdvance();
+    // picking a reason keeps the reveal open until the voter moves on
+    if (voteReasonsHeldRef.current && advanceNowRequestedAtRef.current == null) return;
     const remaining = advanceAt - Date.now();
     const delay = Math.max(0, remaining);
     autoAdvanceTimeoutRef.current = window.setTimeout(() => {
@@ -2489,7 +2560,21 @@ export function Arena() {
     }, 6000);
   }
 
+  function toggleVoteReason(reason: ArenaVoteReason) {
+    voteReasonsHeldRef.current = true;
+    clearAutoAdvance();
+    const next = voteReasonsRef.current.includes(reason)
+      ? voteReasonsRef.current.filter((r) => r !== reason)
+      : [...voteReasonsRef.current, reason];
+    voteReasonsRef.current = next;
+    setVoteReasons(next);
+  }
+
   function beginReveal(matchupId: string, action: RevealAction) {
+    voteReasonsHeldRef.current = false;
+    voteReasonsRef.current = [];
+    setVoteReasons([]);
+    setVoteReasonOrder(shuffledVoteReasons());
     setReveal({
       kind: "reveal",
       matchupId,
@@ -3016,6 +3101,7 @@ export function Arena() {
                 palette={matchup?.a.palette === "advanced" ? "advanced" : "simple"}
                 expectedBlockCount={matchup ? getExpectedBlocksForLane(matchup.a) : undefined}
                 meshCacheKey={matchup ? getLaneMeshCacheKey(matchup.a) : null}
+                compactMesh={COMPACT_MESHES_ENABLED}
                 getPremeshedPayloadPromise={
                   matchup
                     ? () => getLanePremeshedPayloadPromise(matchup.id, "a", matchup.a)
@@ -3052,6 +3138,7 @@ export function Arena() {
                 viewerSize="arena"
                 jsonBytes={matchup?.a.buildLoadHints?.fullEstimatedBytes}
                 enableBuildExport={Boolean(matchup?.a.build && !laneNeedsFullA)}
+                loadExportBuild={matchup ? () => fetchLaneBlocks(matchup.a) : undefined}
                 exportLabel={matchup?.a.model?.displayName ?? "build-a"}
                 exportPrompt={promptText}
                 actions={
@@ -3086,6 +3173,7 @@ export function Arena() {
                 palette={matchup?.b.palette === "advanced" ? "advanced" : "simple"}
                 expectedBlockCount={matchup ? getExpectedBlocksForLane(matchup.b) : undefined}
                 meshCacheKey={matchup ? getLaneMeshCacheKey(matchup.b) : null}
+                compactMesh={COMPACT_MESHES_ENABLED}
                 getPremeshedPayloadPromise={
                   matchup
                     ? () => getLanePremeshedPayloadPromise(matchup.id, "b", matchup.b)
@@ -3122,6 +3210,7 @@ export function Arena() {
                 viewerSize="arena"
                 jsonBytes={matchup?.b.buildLoadHints?.fullEstimatedBytes}
                 enableBuildExport={Boolean(matchup?.b.build && !laneNeedsFullB)}
+                loadExportBuild={matchup ? () => fetchLaneBlocks(matchup.b) : undefined}
                 exportLabel={matchup?.b.model?.displayName ?? "build-b"}
                 exportPrompt={promptText}
                 actions={
@@ -3223,7 +3312,7 @@ export function Arena() {
               aria-hidden={!revealMeta.visible}
               className={`[grid-area:1/1] transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${revealMeta.visible ? "opacity-100 translate-y-0" : "pointer-events-none opacity-0 -translate-y-1"}`}
             >
-              <div className="flex h-full flex-col justify-center gap-3 border-t border-border/70 px-1 py-2 sm:py-3">
+              <div className="flex h-full flex-col justify-center gap-4 border-t border-border/70 px-1 py-2 sm:py-3">
                 <div key={matchup?.id} className="grid grid-cols-2 gap-2 sm:gap-3">
                   <RevealLane
                     side="A"
@@ -3240,8 +3329,28 @@ export function Arena() {
                   />
                 </div>
 
-                <div className="flex items-center gap-3">
-                  <div className="relative h-px min-w-0 flex-1 bg-border/50">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+                  {revealAction === "A" || revealAction === "B" ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="mb-eyebrow mr-1.5">Why</span>
+                      {voteReasonOrder.map((reason) => (
+                        <button
+                          key={reason.key}
+                          type="button"
+                          className="mb-chip h-8 px-3 py-0 text-xs"
+                          data-side={revealAction}
+                          aria-pressed={voteReasons.includes(reason.key)}
+                          // keep focus off the chip so Space still moves to the next matchup
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => toggleVoteReason(reason.key)}
+                        >
+                          {reason.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <div className="relative h-px min-w-24 flex-1 bg-border/50">
                     <div
                       className="absolute inset-y-0 left-0 bg-accent/70 transition-[width] duration-100 ease-linear motion-reduce:transition-none"
                       style={{ width: `${(revealMeta.progress * 100).toFixed(1)}%` }}

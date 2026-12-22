@@ -4,6 +4,7 @@ import "dotenv/config";
 import { gunzipSync } from "node:zlib";
 import { decodeBinaryArtifact } from "../lib/arena/binaryArtifact";
 import { decodeVoxelMeshFacts } from "../lib/voxel/meshFacts";
+import { decodeMeshArtifact } from "../lib/voxel/meshArtifact";
 import { findCatalogEntryBySlugOrKey } from "../lib/ai/modelCatalog";
 import {
   ARTIFACT_STATUS_BUILD_SELECT,
@@ -195,13 +196,13 @@ function verifyBinarySnapshotPayload(
   return null;
 }
 
-function verifyMeshFactsSnapshotPayload(bytes: Uint8Array): string | null {
+function verifyDecodes(label: string, decode: (bytes: Uint8Array) => unknown, bytes: Uint8Array): string | null {
   try {
-    decodeVoxelMeshFacts(bytes);
+    decode(bytes);
     return null;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return `mesh facts snapshot payload is invalid: ${message}`;
+    return `${label} snapshot payload is invalid: ${message}`;
   }
 }
 
@@ -320,7 +321,9 @@ async function checkSignedUrlDelivery(
       ? await createArenaBuildStreamArtifactSignedUrl(buildId, variant, checksum)
       : await createArenaBuildSnapshotArtifactSignedUrl(buildId, variant, checksum, {
           format:
-            kind === "snapshot-mesh-facts"
+            kind === "snapshot-mesh"
+              ? "mesh"
+              : kind === "snapshot-mesh-facts"
               ? "mesh-facts"
               : kind === "snapshot-binary"
                 ? "binary"
@@ -353,6 +356,10 @@ function requirementChecksum(requirement: ArtifactRequirement): string | null {
   }
   if (requirement.kind === "snapshot-mesh-facts") {
     const match = path.match(/-([0-9a-f]{64})\.mbf1$/);
+    return match?.[1] ?? null;
+  }
+  if (requirement.kind === "snapshot-mesh") {
+    const match = path.match(/-([0-9a-f]{64})\.mbq3$/);
     return match?.[1] ?? null;
   }
   const match =
@@ -410,7 +417,9 @@ async function runDeepAudit(args: Args): Promise<number> {
           : requirement.kind === "snapshot-binary"
             ? verifyBinarySnapshotPayload(bytes, row.id, requirement.variant, checksum)
             : requirement.kind === "snapshot-mesh-facts"
-              ? verifyMeshFactsSnapshotPayload(bytes)
+              ? verifyDecodes("mesh facts", decodeVoxelMeshFacts, bytes)
+            : requirement.kind === "snapshot-mesh"
+              ? verifyDecodes("mesh", decodeMeshArtifact, bytes)
             : verifySnapshotPayload(bytes, row.id, requirement.variant, checksum);
       if (contentError) {
         failures.push({ buildId: row.id, requirement: label, reason: contentError });
@@ -464,6 +473,9 @@ async function runFastAudit(args: Args): Promise<number> {
     console.log(
       `- mesh facts requirements: ${coverage.meshFactsRequirements} (missing ${coverage.meshFactsMissing})`,
     );
+  }
+  if (coverage.meshRequirements) {
+    console.log(`- mesh requirements: ${coverage.meshRequirements} (missing ${coverage.meshMissing})`);
   }
   console.log(`- builds missing core metadata: ${coverage.buildsMissingCoreMetadata}`);
   console.log(`- builds needing snapshot compute: ${coverage.buildsNeedingSnapshotCompute}`);

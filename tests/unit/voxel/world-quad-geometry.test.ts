@@ -108,7 +108,7 @@ for (const water of [false, true]) {
     assert.equal(material.vertexColors, true);
     assert.equal(material.allowOverride, false);
     assert.equal(mesh.frustumCulled, true);
-    assert.ok(material.customProgramCacheKey().endsWith(water ? "water" : "atlas"));
+    assert.ok(material.customProgramCacheKey().endsWith(water ? "water" : "atlas-sealed"));
     const depth = mesh.customDepthMaterial as THREE.MeshDepthMaterial;
     assert.ok(depth.isMeshDepthMaterial);
     assert.equal(depth.depthPacking, new THREE.MeshDepthMaterial().depthPacking);
@@ -237,6 +237,11 @@ for (const water of [false, true]) {
   const data = source.geometry.userData.worldQuadTexture.image.data as Uint32Array;
   assert.deepEqual(data.subarray(0, transparent.length), transparent, "main alpha drawing retains its original face order");
   assert.equal(replacement.geometry.userData.worldQuadCount, 1);
+  for (const mesh of [source, replacement]) {
+    const keys = [mesh.material as THREE.Material, mesh.customDepthMaterial!].map((material) => material.customProgramCacheKey());
+    assert.ok(keys.every((key) => !key.includes("sealed")), "blended quads and their depth must not overlap");
+  }
+  assert.match((replacement.material as THREE.Material).customProgramCacheKey(), /-solid/);
   const depthTexture = compile(replacement.customDepthMaterial!, "depth").uniforms.worldSurfaceData.value as THREE.DataTexture;
   assert.deepEqual(depthTexture.image.data, page.texels);
   assert.notEqual(depthTexture.image.data.buffer, shared.buffer, "a surface texture must not retain other decoded buckets");
@@ -269,6 +274,7 @@ for (const water of [false, true]) {
   mesh.rotation.set(.2, .6, -.1);
   mesh.updateMatrixWorld();
   configureWorldQuadMesh(mesh, anchor, false, surface);
+  assert.match(material.customProgramCacheKey(), /-surface/, "pages with holes must keep the row lookup");
   const shader = compile(material, "lambert");
   const ranges = shader.uniforms.worldQuadRanges.value as Int32Array;
   const remapBody = shader.vertexShader.slice(shader.vertexShader.indexOf("uint worldQuadIndex ="), shader.vertexShader.indexOf("uvec4 worldQuad ="))

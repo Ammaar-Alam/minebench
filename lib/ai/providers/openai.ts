@@ -1,6 +1,6 @@
 import { isProviderRequestPreviewCaptured, parseBooleanEnv, providerFetch, withMaxOutputTokens } from "@/lib/ai/providers/shared";
 import { attachAbortSignal } from "@/lib/ai/providers/abort";
-import { openAiReasoningEffortAttempts } from "@/lib/ai/reasoningProfiles";
+import { openAiReasoningEffortAttempts, openAiUsesProReasoning } from "@/lib/ai/reasoningProfiles";
 import { VOXEL_BUILD_JSON_SCHEMA_NAME } from "@/lib/ai/voxelBuildJsonSchema";
 import { consumeSseStream } from "@/lib/ai/providers/sse";
 import { tokenBudgetCandidates } from "@/lib/ai/tokenBudgets";
@@ -501,12 +501,13 @@ export async function openaiGenerateText(params: {
   const isGpt5Family = params.modelId.startsWith("gpt-5");
   const isGptOssFamily = params.modelId.startsWith("gpt-oss-");
   const isGpt6Family = params.modelId.startsWith("gpt-6");
-  const usesProReasoning = params.modelId.startsWith("gpt-5.6") || isGpt6Family;
+  const usesProReasoning = openAiUsesProReasoning(params.modelId);
   // Some models are Responses-only (or otherwise not supported in chat/completions).
   // For these, don't fall back to chat/completions because it hides the real failure cause.
   const isGpt55Pro = params.modelId.startsWith("gpt-5.5-pro");
   const isResponsesOnlyModel =
     usesProReasoning ||
+    isGpt6Family ||
     params.modelId === "gpt-5.2-pro" ||
     isGpt55Pro ||
     params.modelId.startsWith("gpt-5.4-pro") ||

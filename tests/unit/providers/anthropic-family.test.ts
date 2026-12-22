@@ -21,6 +21,14 @@ const FULL_LADDER = ["max", "xhigh", "high", "medium", "low"];
 
 const EXPECTATIONS: ExpectedCatalogEntry[] = [
   {
+    key: "anthropic_claude_sonnet_5_6",
+    provider: "anthropic",
+    modelId: "claude-sonnet-5-6",
+    displayName: "Claude Sonnet 5.6",
+    openRouterModelId: "anthropic/claude-sonnet-5.6",
+    slug: "sonnet-5-6",
+  },
+  {
     key: "anthropic_claude_sonnet_5_5",
     provider: "anthropic",
     modelId: "claude-sonnet-5-5",
@@ -37,12 +45,28 @@ const EXPECTATIONS: ExpectedCatalogEntry[] = [
     slug: "haiku-5-5",
   },
   {
+    key: "anthropic_claude_opus_5_6",
+    provider: "anthropic",
+    modelId: "claude-opus-5-6",
+    displayName: "Claude Opus 5.6",
+    openRouterModelId: "anthropic/claude-opus-5.6",
+    slug: "opus-5-6",
+  },
+  {
     key: "anthropic_claude_opus_5_5",
     provider: "anthropic",
     modelId: "claude-opus-5-5",
     displayName: "Claude Opus 5.5",
     openRouterModelId: "anthropic/claude-opus-5.5",
     slug: "opus-5-5",
+  },
+  {
+    key: "anthropic_claude_fable_5_2",
+    provider: "anthropic",
+    modelId: "claude-fable-5-2",
+    displayName: "Claude Fable 5.2",
+    openRouterModelId: "anthropic/claude-fable-5.2",
+    slug: "claude-fable-5-2",
   },
   {
     key: "anthropic_claude_fable_5_1",
@@ -127,7 +151,10 @@ runProviderConfigTest(
   "anthropic family",
   {
     ANTHROPIC_STREAM_RESPONSES: "0",
+    ANTHROPIC_FABLE_5_2_EFFORT: "max",
     ANTHROPIC_FABLE_5_1_EFFORT: "max",
+    ANTHROPIC_OPUS_5_6_EFFORT: "max",
+    ANTHROPIC_SONNET_5_6_EFFORT: "max",
     ANTHROPIC_OPUS_5_5_EFFORT: "max",
     ANTHROPIC_SONNET_5_5_EFFORT: "max",
     ANTHROPIC_HAIKU_5_5_EFFORT: "max",
@@ -234,14 +261,16 @@ runProviderConfigTest(
       };
       assert.equal(responseFormat.type, "json_schema");
       assert.equal(responseFormat.json_schema?.strict, true);
+      const requiresReasoning = expected.modelId.endsWith("-5-6");
       assertTraceLine(
         openRouter.traces,
         [
           "max_output_tokens=128000",
-          "effort_fallback=max->xhigh->high->medium->low->disabled",
+          `effort_fallback=max->xhigh->high->medium->low${requiresReasoning ? "" : "->disabled"}`,
           "temperature=default",
         ],
         `OpenRouter ${model.displayName} trace should report the 128000-token cap, max reasoning fallback, and default sampling`,
+        requiresReasoning ? ["disabled"] : [],
       );
     }
 

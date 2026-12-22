@@ -23,7 +23,7 @@ export type ArtifactRef = { bucket: string; path: string };
 // A requirement is satisfied when any one of its refs exists, since stream
 // artifacts have preferred and legacy storage locations
 export type ArtifactRequirement = {
-  kind: "snapshot" | "snapshot-binary" | "snapshot-mesh-facts" | "stream";
+  kind: "snapshot" | "snapshot-binary" | "snapshot-mesh-facts" | "snapshot-mesh" | "stream";
   variant: "full" | "preview";
   refs: ArtifactRef[];
 };
@@ -173,6 +173,8 @@ export function expectedArtifactRequirements(
         variant: "full",
         refs: meshFactsRef ? [meshFactsRef] : [],
       });
+      const meshRef = getSnapshotArtifactRef(row.id, "full", checksum, "mesh");
+      required.push({ kind: "snapshot-mesh", variant: "full", refs: meshRef ? [meshRef] : [] });
     }
   }
 
@@ -224,6 +226,8 @@ export type ArenaArtifactCoverage = {
   binaryMissing: number | null;
   meshFactsRequirements: number | null;
   meshFactsMissing: number | null;
+  meshRequirements: number | null;
+  meshMissing: number | null;
   buildsMissingCoreMetadata: number | null;
   buildsNeedingSnapshotCompute: number | null;
   missingBuildIds: string[] | null;
@@ -269,11 +273,13 @@ export async function getArenaArtifactCoverage(
         count(statuses, (status) => status.required, "stream") +
         count(statuses, (status) => status.required, "snapshot") +
         count(statuses, (status) => status.required, "snapshot-binary") +
-        count(statuses, (status) => status.required, "snapshot-mesh-facts") -
+        count(statuses, (status) => status.required, "snapshot-mesh-facts") +
+        count(statuses, (status) => status.required, "snapshot-mesh") -
         count(statuses, (status) => status.missing, "stream") -
         count(statuses, (status) => status.missing, "snapshot") -
         count(statuses, (status) => status.missing, "snapshot-binary") -
-        count(statuses, (status) => status.missing, "snapshot-mesh-facts"),
+        count(statuses, (status) => status.missing, "snapshot-mesh-facts") -
+        count(statuses, (status) => status.missing, "snapshot-mesh"),
       thresholdBytes,
       snapshotRequirements: count(statuses, (status) => status.required, "snapshot"),
       snapshotMissing: count(statuses, (status) => status.missing, "snapshot"),
@@ -289,6 +295,8 @@ export async function getArenaArtifactCoverage(
         (status) => status.missing,
         "snapshot-mesh-facts",
       ),
+      meshRequirements: count(statuses, (status) => status.required, "snapshot-mesh"),
+      meshMissing: count(statuses, (status) => status.missing, "snapshot-mesh"),
       buildsMissingCoreMetadata: statuses.filter((status) => status.missingCoreMetadata).length,
       buildsNeedingSnapshotCompute: statuses.filter((status) => status.needsSnapshotCompute)
         .length,
@@ -308,6 +316,8 @@ export async function getArenaArtifactCoverage(
       binaryMissing: null,
       meshFactsRequirements: null,
       meshFactsMissing: null,
+      meshRequirements: null,
+      meshMissing: null,
       buildsMissingCoreMetadata: null,
       buildsNeedingSnapshotCompute: null,
       missingBuildIds: null,

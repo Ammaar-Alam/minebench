@@ -84,21 +84,23 @@ const OPENAI_PRO_MAX: ModelRunParameters = [
   { label: "Text verbosity", value: "High" },
 ];
 
+const OPENAI_MAX: ModelRunParameters = [
+  { label: "Reasoning effort", value: "Max" },
+  { label: "Text verbosity", value: "High" },
+];
+
 const MODEL_RUN_PARAMETERS = {
+  openai_gpt_6_3_astra: OPENAI_MAX,
+  openai_gpt_6_2_astra: OPENAI_PRO_MAX,
+  openai_gpt_6_2_sol: OPENAI_PRO_MAX,
   openai_gpt_6_1_sol: OPENAI_PRO_MAX,
   openai_gpt_6_sol: OPENAI_PRO_MAX,
   openai_gpt_6_luna: OPENAI_PRO_MAX,
   openai_gpt_6_astra: OPENAI_PRO_MAX,
   openai_gpt_5_6_luna: OPENAI_PRO_MAX,
   openai_gpt_5_6_sol: OPENAI_PRO_MAX,
-  openai_gpt_5_5: [
-    { label: "Reasoning effort", value: "Max" },
-    { label: "Text verbosity", value: "High" },
-  ],
-  openai_gpt_5_5_pro: [
-    { label: "Reasoning effort", value: "Max" },
-    { label: "Text verbosity", value: "High" },
-  ],
+  openai_gpt_5_5: OPENAI_MAX,
+  openai_gpt_5_5_pro: OPENAI_MAX,
   openai_gpt_5_4: OPENAI_XHIGH_HIGH_128K,
   openai_gpt_5_4_pro: OPENAI_XHIGH_HIGH_128K,
   openai_gpt_5_4_mini: OPENAI_XHIGH_HIGH_128K,
@@ -125,12 +127,27 @@ const MODEL_RUN_PARAMETERS = {
     { label: "Reasoning effort", value: "Max" },
     { label: "Sampling", value: "Provider default" },
   ],
+  anthropic_claude_fable_5_2: [
+    { label: "Thinking", value: "Adaptive" },
+    { label: "Reasoning effort", value: "Max" },
+    { label: "Sampling", value: "Provider default" },
+  ],
   anthropic_claude_opus_5: [
     { label: "Thinking", value: "Adaptive" },
     { label: "Reasoning effort", value: "Max" },
     { label: "Sampling", value: "Provider default" },
   ],
+  anthropic_claude_opus_5_6: [
+    { label: "Thinking", value: "Adaptive" },
+    { label: "Reasoning effort", value: "Max" },
+    { label: "Sampling", value: "Provider default" },
+  ],
   anthropic_claude_opus_5_5: [
+    { label: "Thinking", value: "Adaptive" },
+    { label: "Reasoning effort", value: "Max" },
+    { label: "Sampling", value: "Provider default" },
+  ],
+  anthropic_claude_sonnet_5_6: [
     { label: "Thinking", value: "Adaptive" },
     { label: "Reasoning effort", value: "Max" },
     { label: "Sampling", value: "Provider default" },
@@ -166,6 +183,18 @@ const MODEL_RUN_PARAMETERS = {
   anthropic_claude_4_8_opus: [
     { label: "Thinking", value: "Adaptive" },
     { label: "Reasoning effort", value: "Max" },
+  ],
+  gemini_4_neon: [
+    { label: "Thinking level", value: "XHigh" },
+    { label: "Sampling", value: "Provider default" },
+  ],
+  gemini_4_hydrogen: [
+    { label: "Thinking level", value: "XHigh" },
+    { label: "Sampling", value: "Provider default" },
+  ],
+  gemini_4_carbon: [
+    { label: "Thinking level", value: "High" },
+    { label: "Sampling", value: "Provider default" },
   ],
   gemini_4_argon: [
     { label: "Thinking level", value: "High" },
@@ -360,6 +389,10 @@ export const HISTORICAL_BENCHMARK_OUTPUT_CAPS: Partial<
 const MODEL_BENCHMARK_METADATA: Partial<
   Record<ModelKey, Omit<ModelBenchmarkProfile, "outputCap" | "parameters">>
 > = {
+  anthropic_claude_fable_5_2: {
+    totalCost: { usd: 38.08, attemptCount: 15 },
+    taskBudget: "128,000 tokens",
+  },
   anthropic_claude_haiku_5_5: {
     totalCost: { usd: 0.54, attemptCount: 20 },
     taskBudget: "128,000 tokens",
@@ -370,11 +403,24 @@ const MODEL_BENCHMARK_METADATA: Partial<
   xai_grok_4_7: {
     totalCost: { usd: 42.40, attemptCount: 20 },
   },
+  gemini_4_neon: {
+    totalCost: { usd: 3.9, attemptCount: 18 },
+  },
+  gemini_4_hydrogen: {
+    totalCost: { usd: 6.96, attemptCount: 21 },
+  },
+  gemini_4_carbon: {
+    totalCost: { usd: 11.65, attemptCount: 25 },
+  },
   gemini_4_argon: {
     totalCost: { usd: 9.12, attemptCount: 16 },
   },
   meta_muse_wonder: {
     totalCost: { usd: 10.42, attemptCount: 18 },
+  },
+  anthropic_claude_opus_5_6: {
+    totalCost: { usd: 22.15, attemptCount: 15 },
+    taskBudget: "128,000 tokens",
   },
   anthropic_claude_opus_5_5: {
     totalCost: { usd: 111.53, attemptCount: 63 },
@@ -382,9 +428,22 @@ const MODEL_BENCHMARK_METADATA: Partial<
     averageInference: { milliseconds: 926_908 },
     taskBudget: "136,000 tokens",
   },
+  anthropic_claude_sonnet_5_6: {
+    totalCost: { usd: 9.63, attemptCount: 15 },
+    taskBudget: "128,000 tokens",
+  },
   anthropic_claude_sonnet_5_5: {
     totalCost: { usd: 10.06, attemptCount: 16 },
     taskBudget: "136,000 tokens",
+  },
+  openai_gpt_6_3_astra: {
+    totalCost: { usd: 37.25, attemptCount: 15 },
+  },
+  openai_gpt_6_2_astra: {
+    totalCost: { usd: 35.27, attemptCount: 16 },
+  },
+  openai_gpt_6_2_sol: {
+    totalCost: { usd: 16.15, attemptCount: 16 },
   },
   openai_gpt_6_1_sol: {
     totalCost: { usd: 9.77, attemptCount: 18 },

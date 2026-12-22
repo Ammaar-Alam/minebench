@@ -56,6 +56,8 @@ type ViewerProps = {
   palette: "simple" | "advanced";
   expectedBlockCount?: number;
   meshCacheKey?: string | null;
+  // set to draw merged surfaces
+  compactGridSize?: number;
   getPremeshedPayloadPromise?: () => Promise<VoxelMeshPayload> | null;
   onPremeshedPayloadConsumed?: (promise: Promise<VoxelMeshPayload>) => void;
   autoRotate?: boolean;
@@ -420,6 +422,7 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
     palette,
     expectedBlockCount,
     meshCacheKey,
+    compactGridSize,
     getPremeshedPayloadPromise,
     onPremeshedPayloadConsumed,
     autoRotate,
@@ -483,6 +486,7 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
     animateIn: boolean;
     expectedBlockCount: number | null;
     meshCacheKey: string | null;
+    compactGridSize: number | undefined;
     getPremeshedPayloadPromise: (() => Promise<VoxelMeshPayload> | null) | null;
     onPremeshedPayloadConsumed: ((promise: Promise<VoxelMeshPayload>) => void) | null;
   }>({
@@ -492,6 +496,7 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
     animateIn: Boolean(animateIn),
     expectedBlockCount: normalizeExpectedBlockCount(expectedBlockCount),
     meshCacheKey: meshCacheKey?.trim() || null,
+    compactGridSize,
     getPremeshedPayloadPromise: getPremeshedPayloadPromise ?? null,
     onPremeshedPayloadConsumed: onPremeshedPayloadConsumed ?? null,
   });
@@ -502,6 +507,7 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
     animateIn: Boolean(animateIn),
     expectedBlockCount: normalizeExpectedBlockCount(expectedBlockCount),
     meshCacheKey: meshCacheKey?.trim() || null,
+    compactGridSize,
     getPremeshedPayloadPromise: getPremeshedPayloadPromise ?? null,
     onPremeshedPayloadConsumed: onPremeshedPayloadConsumed ?? null,
   };
@@ -675,8 +681,11 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
       // Even if we don't rebuild, ensure our "ready" signal stays false while we haven't reached
       // the expected block count (e.g. during stream hydration).
       const currentReady = Boolean(voxelGroupRef.current && lastBuiltBlocks >= requiredBlocks);
-      reportReady(currentReady);
-      reportFirstRenderReady(currentReady);
+      // the parent may have reset after the build finished
+      readyRef.current = currentReady;
+      firstRenderReadyRef.current = currentReady;
+      onBuildReadyChangeRef.current?.(currentReady);
+      onFirstRenderReadyChangeRef.current?.(currentReady);
       buildPendingRef.current.dirty = desiredBlocks > lastBuiltBlocks;
       buildPendingRef.current.force = false;
       return;
@@ -715,6 +724,7 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
     const buildSnapshot = latest.voxelBuild;
     const expectedSnapshot = latest.expectedBlockCount;
     const meshCacheKeySnapshot = latest.meshCacheKey;
+    const compactGridSizeSnapshot = latest.compactGridSize;
     const buildTrace = createBrowserPerformanceTrace("voxel-build");
     buildTrace.mark("mesh_queued");
     let meshStarted = false;
@@ -756,6 +766,9 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
           signal: controller.signal,
           blockLimit,
           cacheKey: meshCacheKeySnapshot,
+          ...(compactGridSizeSnapshot
+            ? { worldRegion: { size: { x: compactGridSizeSnapshot, y: compactGridSizeSnapshot, z: compactGridSizeSnapshot } } }
+            : {}),
           premeshedPayloadPromise,
           onPremeshedPayloadConsumed: latest.onPremeshedPayloadConsumed ?? undefined,
           yieldAfterMs: computeBuildYieldAfterMs(blockLimit),

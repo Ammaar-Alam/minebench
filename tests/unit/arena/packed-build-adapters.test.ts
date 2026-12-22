@@ -6,6 +6,7 @@ import {
 } from "../../../lib/arena/buildSnapshotArtifacts";
 import {
   pickBuildVariant,
+  pickInitialBuild,
   prepareArenaBuildFromBuild,
   type ArenaBuildSource,
   type PreparedArenaBuild,
@@ -183,6 +184,16 @@ async function main() {
   const binary = encodeBinaryArtifact({ version: fullVariant.version }, fullVariant.packed);
   assert.equal(decodeBinaryArtifact(binary).blocks.count, voxelBuildBlockCount(fullVariant));
   assert.equal(createVoxelMeshFacts(fullVariant.packed).blocks.count, voxelBuildBlockCount(fullVariant));
+
+  const inlined = pickInitialBuild({
+    ...packedPreview,
+    hints: { ...packedPreview.hints, initialVariant: "full" },
+  });
+  assert.equal(
+    JSON.parse(JSON.stringify(inlined)).blocks.length,
+    voxelBuildBlockCount(fullVariant),
+    "builds inlined as json must carry their blocks",
+  );
 
   const targets = expectedSnapshotArtifactTargets(
     preparedForTargets(packedCountBuild(ARENA_MESH_FACTS_MIN_BLOCKS)),

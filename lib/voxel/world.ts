@@ -357,6 +357,21 @@ async function gunzipVoxelWorldPart(bytes: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+// keeps every slot busy instead of waiting for the slowest part of each wave
+export async function forEachConcurrent<T>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T, index: number) => Promise<void>,
+): Promise<void> {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      await run(items[index]!, index);
+    }
+  }));
+}
+
 export async function readVoxelWorldPartBytes(
   delivery: VoxelWorldDelivery,
   ref: VoxelWorldPartRef,

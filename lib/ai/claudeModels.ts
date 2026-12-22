@@ -48,12 +48,26 @@ const MESSAGES_API_OUTPUT_MAX = 128_000;
 // Keyed by family and version
 // A release named without a minor, such as claude-opus-5, keys at minor 0
 const CLAUDE_RELEASES: Record<string, ClaudeRelease> = {
+  "opus-5.6": {
+    taskBudgets: true,
+    effortLadder: FULL_EFFORT_LADDER,
+    defaultSamplingOnly: true,
+    maxOutputTokens: MESSAGES_API_OUTPUT_MAX,
+    effortEnvVar: "ANTHROPIC_OPUS_5_6_EFFORT",
+  },
   "opus-5.5": {
     taskBudgets: true,
     effortLadder: FULL_EFFORT_LADDER,
     defaultSamplingOnly: true,
     maxOutputTokens: MESSAGES_API_OUTPUT_MAX,
     effortEnvVar: "ANTHROPIC_OPUS_5_5_EFFORT",
+  },
+  "sonnet-5.6": {
+    taskBudgets: true,
+    effortLadder: FULL_EFFORT_LADDER,
+    defaultSamplingOnly: true,
+    maxOutputTokens: MESSAGES_API_OUTPUT_MAX,
+    effortEnvVar: "ANTHROPIC_SONNET_5_6_EFFORT",
   },
   "sonnet-5.5": {
     taskBudgets: true,
@@ -68,6 +82,13 @@ const CLAUDE_RELEASES: Record<string, ClaudeRelease> = {
     defaultSamplingOnly: true,
     maxOutputTokens: MESSAGES_API_OUTPUT_MAX,
     effortEnvVar: "ANTHROPIC_HAIKU_5_5_EFFORT",
+  },
+  "fable-5.2": {
+    taskBudgets: true,
+    effortLadder: FULL_EFFORT_LADDER,
+    defaultSamplingOnly: true,
+    maxOutputTokens: MESSAGES_API_OUTPUT_MAX,
+    effortEnvVar: "ANTHROPIC_FABLE_5_2_EFFORT",
   },
   "fable-5.1": {
     taskBudgets: true,

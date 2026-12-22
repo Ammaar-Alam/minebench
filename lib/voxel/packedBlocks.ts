@@ -1,4 +1,5 @@
 import type { VoxelBlock, VoxelBox, VoxelBuild } from "./types";
+import type { VoxelMeshPayload } from "./mesh";
 import type { VoxelMeshFacts } from "./meshFacts";
 import type { VoxelWorldDelivery } from "./world";
 
@@ -34,6 +35,8 @@ export type PackedVoxelBoxRecord = VoxelBox & { typeId: number };
 // A build whose blocks may live in packed form
 export type RenderableVoxelBuild = VoxelBuild & {
   meshFacts?: VoxelMeshFacts;
+  // ready to draw without blocks
+  mesh?: VoxelMeshPayload;
   world?: VoxelWorldDelivery;
 };
 
@@ -376,6 +379,7 @@ export function copyPackedVoxelBlocks(
 export function voxelBuildBlockCount(build: RenderableVoxelBuild | null | undefined): number {
   if (!build) return 0;
   if (build.world) return build.world.manifest.exactBlockCount;
+  if (build.mesh) return build.mesh.filteredBlockCount;
   return build.packed ? build.packed.count : build.blocks.length;
 }
 
@@ -436,11 +440,12 @@ export function sortPackedVoxelBlocks(packed: PackedVoxelBlocks): void {
 // same container in place, which is what keeps progressive rebuilds attached to
 // the same identity.
 export function voxelBuildBlocksRef(build: RenderableVoxelBuild): object {
-  return build.world ?? build.packed ?? build.packedBoxes ?? build.blocks;
+  return build.world ?? build.mesh ?? build.packed ?? build.packedBoxes ?? build.blocks;
 }
 
 export function toObjectBackedVoxelBuild(build: RenderableVoxelBuild): VoxelBuild {
   if (build.world) throw new Error("This world is too large for this export format. Download its JSON instead.");
+  if (build.mesh) throw new Error("This build was delivered without its blocks.");
   if (!build.packed && !build.packedBoxes) return build;
   const { packed, packedBoxes, ...rest } = build;
   return {

@@ -1,7 +1,7 @@
 import { claudeCapabilities, type ClaudeEffort } from "@/lib/ai/claudeModels";
 
 export type AnthropicAdaptiveEffort = ClaudeEffort;
-export type GeminiThinkingLevel = "minimal" | "low" | "medium" | "high";
+export type GeminiThinkingLevel = "minimal" | "low" | "medium" | "high" | "xhigh";
 
 export type GeminiThinkingConfig = {
   thinkingLevel?: GeminiThinkingLevel;
@@ -98,7 +98,18 @@ type EffortLadderRule = {
 
 const EFFORT_LADDER_RULES: readonly EffortLadderRule[] = [
   {
-    ids: ["gpt-6.1-sol", "openai/gpt-6.1-sol-pro", "gpt-6-astra", "openai/gpt-6-astra-pro"],
+    ids: [
+      "gpt-6.3-astra",
+      "openai/gpt-6.3-astra",
+      "gpt-6.2-astra",
+      "openai/gpt-6.2-astra-pro",
+      "gpt-6.2-sol",
+      "openai/gpt-6.2-sol-pro",
+      "gpt-6.1-sol",
+      "openai/gpt-6.1-sol-pro",
+      "gpt-6-astra",
+      "openai/gpt-6-astra-pro",
+    ],
     ladder: ["max", "xhigh", "high", "medium", "low"],
   },
   {
@@ -133,7 +144,16 @@ const EFFORT_LADDER_RULES: readonly EffortLadderRule[] = [
     ladder: ["max", "xhigh", "high", "medium", "low", "minimal"],
   },
   {
-    ids: ["gemini-4-argon", "google/gemini-4-argon"],
+    ids: ["gemini-4-neon", "google/gemini-4-neon", "gemini-4-hydrogen", "google/gemini-4-hydrogen"],
+    ladder: ["xhigh", "high", "medium", "low"],
+  },
+  {
+    ids: [
+      "gemini-4-carbon",
+      "google/gemini-4-carbon",
+      "gemini-4-argon",
+      "google/gemini-4-argon",
+    ],
     ladder: ["high", "medium", "low"],
   },
   {
@@ -207,6 +227,11 @@ function ladderAttempts(
   return descendingAttempts(label, rule.ladder, aliased, rule.supported);
 }
 
+// GPT 6.3 Astra dropped the pro mode the rest of the 5.6 and 6 line runs in
+export function openAiUsesProReasoning(modelId: string): boolean {
+  return modelId.startsWith("gpt-5.6") || (modelId.startsWith("gpt-6") && modelId !== "gpt-6.3-astra");
+}
+
 export function openAiReasoningEffortAttempts(
   modelId: string,
   override?: string,
@@ -255,6 +280,14 @@ export function zaiReasoningEffortAttempts(
 export function modelRequiresReasoning(modelId: string): boolean {
   const normalized = modelId.trim().toLowerCase();
   return (
+    normalized === "anthropic/claude-opus-5.6" ||
+    normalized === "anthropic/claude-sonnet-5.6" ||
+    normalized === "gpt-6.3-astra" ||
+    normalized === "openai/gpt-6.3-astra" ||
+    normalized === "gpt-6.2-astra" ||
+    normalized === "openai/gpt-6.2-astra-pro" ||
+    normalized === "gpt-6.2-sol" ||
+    normalized === "openai/gpt-6.2-sol-pro" ||
     normalized === "gpt-6.1-sol" ||
     normalized === "openai/gpt-6.1-sol-pro" ||
     normalized === "gpt-6-astra" ||
@@ -267,6 +300,9 @@ export function modelRequiresReasoning(modelId: string): boolean {
     normalized === "z-ai/glm-5.3" ||
     normalized === "glm-5.3-flash" ||
     normalized === "z-ai/glm-5.3-flash" ||
+    normalized === "google/gemini-4-neon" ||
+    normalized === "google/gemini-4-hydrogen" ||
+    normalized === "google/gemini-4-carbon" ||
     normalized === "google/gemini-4-argon" ||
     normalized === "google/gemini-3.8-flash" ||
     normalized === "google/gemini-3.7-flash" ||

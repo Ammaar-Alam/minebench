@@ -9,6 +9,8 @@ import {
 
 type Props = {
   build: RenderableVoxelBuild | null;
+  // blocks for a build delivered as a mesh
+  loadBuild?: () => Promise<RenderableVoxelBuild>;
   palette: "simple" | "advanced";
   fileLabel?: string;
   promptText?: string;
@@ -90,6 +92,7 @@ function formatStats(stats: VoxelBuildExportStats) {
 
 export function VoxelBuildExportButton({
   build,
+  loadBuild,
   palette,
   fileLabel,
   promptText,
@@ -133,7 +136,7 @@ export function VoxelBuildExportButton({
     };
   }, [menuOpen]);
 
-  const startExport = (format: VoxelBuildExportFormat) => {
+  const startExport = async (format: VoxelBuildExportFormat) => {
     if (!build || isWorking) return;
 
     workerRef.current?.terminate();
@@ -145,6 +148,16 @@ export function VoxelBuildExportButton({
 
     setStatus({ type: "working", requestId, format, stage: "Preparing" });
     setMenuOpen(false);
+
+    const source = build.mesh && loadBuild ? await loadBuild().catch(() => null) : build;
+    // closed or restarted meanwhile
+    if (workerRef.current !== worker) return;
+    if (!source) {
+      worker.terminate();
+      workerRef.current = null;
+      setStatus({ type: "error", message: "Couldn't load build" });
+      return;
+    }
 
     worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
       const message = event.data;
@@ -180,7 +193,7 @@ export function VoxelBuildExportButton({
       type: "export",
       requestId,
       format,
-      build: toObjectBackedVoxelBuild(build),
+      build: toObjectBackedVoxelBuild(source),
       palette,
     });
   };
@@ -236,7 +249,7 @@ export function VoxelBuildExportButton({
               key={option.format}
               type="button"
               role="menuitem"
-              onClick={() => startExport(option.format)}
+              onClick={() => void startExport(option.format)}
               className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs text-fg transition hover:bg-accent/12 hover:text-fg"
             >
               <span className="font-medium">{option.label}</span>

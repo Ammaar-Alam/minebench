@@ -7,7 +7,7 @@ import {
   type PackedVoxelBlocks,
 } from "./packedBlocks";
 import type { VoxelWorldBounds, VoxelWorldMixedRegion, VoxelWorldPartRef, VoxelWorldRegion } from "./world";
-import { buildWorldRegionGreedyMeshPayload } from "./worldRegionMesh";
+import { buildWorldRegionGreedyMeshPayload, type WorldRegionMeshOptions } from "./worldRegionMesh";
 import { packWorldSurfaceTiles } from "./worldSurfaceTiles";
 
 export type WorldMeshBatch = {
@@ -149,6 +149,22 @@ export function packWorldMeshBatch(
   return { packed, halo };
 }
 
+export function buildCompactMeshPayload(
+  packed: PackedVoxelBlocks,
+  paletteIds: string[],
+  opts: WorldRegionMeshOptions,
+): VoxelMeshPayload {
+  const payload = buildWorldRegionGreedyMeshPayload(packed, paletteIds, opts);
+  const surfaces = packWorldSurfaceTiles(payload.worldQuads!.opaque);
+  if (surfaces.surfaces.length > 0) Object.assign(payload.worldQuads!, surfaces);
+  const transparentDepth = packWorldSurfaceTiles(payload.worldQuads!.transparent);
+  const depthQuadWords = (transparentDepth.opaque?.length ?? 0) + transparentDepth.surfaces.reduce((total, page) => total + page.quads.length, 0);
+  if (transparentDepth.surfaces.length > 0 && depthQuadWords < (payload.worldQuads!.transparent?.length ?? 0)) {
+    payload.worldQuads!.transparentDepth = { quads: transparentDepth.opaque, surfaces: transparentDepth.surfaces };
+  }
+  return payload;
+}
+
 export async function* buildWorldMeshPayloads(args: {
   regions: readonly VoxelWorldRegion[];
   sourceBuildSha256: string;
@@ -183,14 +199,7 @@ export async function* buildWorldMeshPayloads(args: {
     const { packed, halo } = packWorldMeshBatch(batch, parts);
     parts.clear();
     decodedParts.clear();
-    const payload = buildWorldRegionGreedyMeshPayload(packed, args.paletteIds, { size: batch.bounds.size, halo });
-    const surfaces = packWorldSurfaceTiles(payload.worldQuads!.opaque);
-    if (surfaces.surfaces.length > 0) Object.assign(payload.worldQuads!, surfaces);
-    const transparentDepth = packWorldSurfaceTiles(payload.worldQuads!.transparent);
-    const depthQuadWords = (transparentDepth.opaque?.length ?? 0) + transparentDepth.surfaces.reduce((total, page) => total + page.quads.length, 0);
-    if (transparentDepth.surfaces.length > 0 && depthQuadWords < (payload.worldQuads!.transparent?.length ?? 0)) {
-      payload.worldQuads!.transparentDepth = { quads: transparentDepth.opaque, surfaces: transparentDepth.surfaces };
-    }
+    const payload = buildCompactMeshPayload(packed, args.paletteIds, { size: batch.bounds.size, halo });
     args.throwIfCanceled?.();
     yield { bounds: batch.bounds, blockCount: packed.count, payload };
   }

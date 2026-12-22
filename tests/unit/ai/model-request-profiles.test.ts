@@ -9,6 +9,9 @@ import { tokenBudgetCandidates } from "../../../lib/ai/tokenBudgets";
 
 // A ceiling belongs to the model, so both routes resolve the same number
 for (const [direct, routed] of [
+  ["gpt-6.3-astra", "openai/gpt-6.3-astra"],
+  ["gpt-6.2-astra", "openai/gpt-6.2-astra-pro"],
+  ["gpt-6.2-sol", "openai/gpt-6.2-sol-pro"],
   ["gpt-6.1-sol", "openai/gpt-6.1-sol-pro"],
   ["gpt-6-astra", "openai/gpt-6-astra-pro"],
   ["kimi-k3.1-pro", "moonshotai/kimi-k3.1-pro"],
@@ -18,6 +21,9 @@ for (const [direct, routed] of [
   ["grok-4.5", "x-ai/grok-4.5"],
   ["deepseek-v4-pro", "deepseek/deepseek-v4-pro"],
   ["qwen3.8-max", "qwen/qwen3.8-max"],
+  ["gemini-4-neon", "google/gemini-4-neon"],
+  ["gemini-4-hydrogen", "google/gemini-4-hydrogen"],
+  ["gemini-4-carbon", "google/gemini-4-carbon"],
   ["gemini-4-argon", "google/gemini-4-argon"],
   ["gemini-3.7-flash", "google/gemini-3.7-flash"],
   ["gemini-3.6-flash", "google/gemini-3.6-flash"],
@@ -34,6 +40,9 @@ for (const [direct, routed] of [
 
 assert.equal(modelOutputCeiling("kimi-k3.1-pro"), 1_048_576);
 assert.equal(modelOutputCeiling("kimi-k3"), 1_048_576);
+assert.equal(modelOutputCeiling("gemini-4-neon"), 1_048_576);
+assert.equal(modelOutputCeiling("gemini-4-hydrogen"), 1_048_576);
+assert.equal(modelOutputCeiling("gemini-4-carbon"), 1_048_576);
 assert.equal(modelOutputCeiling("gemini-4-argon"), 1_048_576);
 assert.equal(modelOutputCeiling("grok-4.3"), 1_000_000);
 assert.equal(modelOutputCeiling("grok-4.7"), 500_000);
@@ -58,6 +67,9 @@ assert.equal(modelOutputCeiling("claude-opus-4-6"), undefined);
 // plus output, while OpenRouter counts visible output alone
 assert.equal(modelOutputCeiling("gpt-5.4"), 128_000);
 assert.equal(modelOutputCeiling("gpt-5.6-luna"), 128_000);
+assert.equal(modelOutputCeiling("gpt-6.3-astra"), 128_000);
+assert.equal(modelOutputCeiling("gpt-6.2-astra"), 128_000);
+assert.equal(modelOutputCeiling("gpt-6.2-sol"), 128_000);
 assert.equal(modelOutputCeiling("gpt-6.1-sol"), 128_000);
 assert.equal(modelOutputCeiling("gpt-6-astra"), 128_000);
 assert.equal(modelOutputCeiling("gpt-5-pro"), 272_000);
@@ -71,6 +83,9 @@ assert.equal(modelUsesDefaultSampling("x-ai/grok-4.7"), true);
 assert.equal(modelUsesDefaultSampling("grok-4.6"), true);
 assert.equal(modelUsesDefaultSampling("x-ai/grok-4.6"), true);
 assert.equal(modelUsesDefaultSampling("gpt-5.6-sol"), true);
+assert.equal(modelUsesDefaultSampling("gpt-6.3-astra"), true);
+assert.equal(modelUsesDefaultSampling("gpt-6.2-astra"), true);
+assert.equal(modelUsesDefaultSampling("gpt-6.2-sol"), true);
 assert.equal(modelUsesDefaultSampling("gpt-6.1-sol"), true);
 assert.equal(modelUsesDefaultSampling("gpt-6-astra"), true);
 assert.equal(modelUsesDefaultSampling("gpt-5.6-luna"), true);

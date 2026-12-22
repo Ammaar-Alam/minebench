@@ -460,6 +460,25 @@ async function main() {
     /requires request identity/,
   );
 
+  const { buildCompactMeshPayload } = await import("../../../lib/voxel/worldMeshSource");
+  const { encodeMeshArtifact } = await import("../../../lib/voxel/meshArtifact");
+  const { voxelBuildBlockCount, toObjectBackedVoxelBuild } = await import("../../../lib/voxel/packedBlocks");
+  const meshPayload = buildCompactMeshPayload(
+    packVoxelBlocks(testBlocks),
+    testBlocks.map((block) => block.type),
+    { size: { x: 64, y: 64, z: 64 } },
+  );
+  const payloadFromMesh = await readBuildVariantPayload(
+    new Response(gzipSync(Buffer.from(encodeMeshArtifact(meshPayload)))),
+    { fallbackIdentity: { buildId: "blind-token", variant: "full", checksum: null } },
+  );
+  assert.equal(payloadFromMesh.servedFormat, "mesh");
+  assert.equal(payloadFromMesh.payload.buildId, "blind-token");
+  assert.equal(payloadFromMesh.payload.serverValidated, true);
+  assert.equal(voxelBuildBlockCount(payloadFromMesh.payload.voxelBuild), 3);
+  assert.deepEqual(payloadFromMesh.payload.voxelBuild.mesh?.bounds, meshPayload.bounds);
+  assert.throws(() => toObjectBackedVoxelBuild(payloadFromMesh.payload.voxelBuild), /without its blocks/);
+
   // Equivalence between binary and JSON delivery
   assert.equal(
     payloadFromBinary.payload.voxelBuild.packed?.count,

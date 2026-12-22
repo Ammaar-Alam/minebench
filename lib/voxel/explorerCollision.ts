@@ -1,5 +1,6 @@
 import { decodeBinaryVoxelBuild } from "@/lib/voxel/binaryBuild";
 import {
+  forEachConcurrent,
   parseVoxelWorldManifest,
   parseVoxelWorldRegionPage,
   readVoxelWorldPartBytes,
@@ -38,6 +39,7 @@ const WORLD_LOAD_RADIUS = 96;
 const WORLD_SPAWN_LOAD_RADIUS = 8;
 const WORLD_MAX_COLLISION_PAGES = 8;
 const WORLD_MAX_COLLISION_REGIONS = 128;
+const WORLD_COLLISION_LOAD_CONCURRENCY = 8;
 const SPAWN_CLEARANCE = 0.2;
 
 export type ExplorerPosition = { x: number; y: number; z: number };
@@ -419,13 +421,15 @@ async function createVoxelWorldCollisionWorld(
       if (!wantedMixedKeys.has(key)) loadedMixedRegions.delete(key);
     }
     let lastYield = performance.now();
-    for (const region of wantedMixed) {
+    // unloaded regions are solid so stay ahead of a falling player
+    await forEachConcurrent(wantedMixed, rawY == null ? 1 : WORLD_COLLISION_LOAD_CONCURRENCY, async (region) => {
+      throwIfAborted(opts?.signal);
       await loadMixedRegion(region);
       if (performance.now() - lastYield >= 8) {
         await yieldToMainThread();
         lastYield = performance.now();
       }
-    }
+    });
     throwIfAborted(opts?.signal);
   };
 

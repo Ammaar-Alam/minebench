@@ -42,6 +42,39 @@ assert.equal(gpt6Sol.averageJsonSizeBytes, 90_806_286);
 assert.equal(gpt6Sol.totalAttempts, 15);
 assert.equal(gpt6Sol.buildCount, 15);
 
+const gpt63Astra = getModelBenchmarkProfile("openai_gpt_6_3_astra");
+assert.ok(gpt63Astra);
+assert.deepEqual(gpt63Astra.parameters, [
+  { label: "Reasoning effort", value: "Max" },
+  { label: "Text verbosity", value: "High" },
+]);
+assert.deepEqual(gpt63Astra.totalCost, { usd: 37.25, attemptCount: 15 });
+assert.deepEqual(gpt63Astra.outputCap, { kind: "exact", tokens: 128_000 });
+assert.deepEqual(gpt63Astra.averageInference, { milliseconds: 1_227_927 });
+assert.equal(gpt63Astra.averageJsonSizeBytes, 104_020_066);
+assert.equal(gpt63Astra.totalAttempts, 15);
+assert.equal(gpt63Astra.buildCount, 15);
+
+const gpt62Astra = getModelBenchmarkProfile("openai_gpt_6_2_astra");
+assert.ok(gpt62Astra);
+assert.deepEqual(gpt62Astra.parameters, astra.parameters);
+assert.deepEqual(gpt62Astra.totalCost, { usd: 35.27, attemptCount: 16 });
+assert.deepEqual(gpt62Astra.outputCap, { kind: "exact", tokens: 128_000 });
+assert.deepEqual(gpt62Astra.averageInference, { milliseconds: 1_239_157 });
+assert.equal(gpt62Astra.averageJsonSizeBytes, 61_515_302);
+assert.equal(gpt62Astra.totalAttempts, 16);
+assert.equal(gpt62Astra.buildCount, 15);
+
+const gpt62Sol = getModelBenchmarkProfile("openai_gpt_6_2_sol");
+assert.ok(gpt62Sol);
+assert.deepEqual(gpt62Sol.parameters, astra.parameters);
+assert.deepEqual(gpt62Sol.totalCost, { usd: 16.15, attemptCount: 16 });
+assert.deepEqual(gpt62Sol.outputCap, { kind: "exact", tokens: 128_000 });
+assert.deepEqual(gpt62Sol.averageInference, { milliseconds: 676_048 });
+assert.equal(gpt62Sol.averageJsonSizeBytes, 85_089_843);
+assert.equal(gpt62Sol.totalAttempts, 16);
+assert.equal(gpt62Sol.buildCount, 15);
+
 const gpt61Sol = getModelBenchmarkProfile("openai_gpt_6_1_sol");
 assert.ok(gpt61Sol);
 assert.deepEqual(gpt61Sol.parameters, astra.parameters);
@@ -51,6 +84,16 @@ assert.deepEqual(gpt61Sol.averageInference, { milliseconds: 2_286_769 });
 assert.equal(gpt61Sol.averageJsonSizeBytes, 107_847_214);
 assert.equal(gpt61Sol.totalAttempts, 18);
 assert.equal(gpt61Sol.buildCount, 15);
+
+const opus56 = getModelBenchmarkProfile("anthropic_claude_opus_5_6");
+assert.ok(opus56);
+assert.deepEqual(opus56.totalCost, { usd: 22.15, attemptCount: 15 });
+assert.equal(opus56.totalAttempts, 15);
+assert.equal(opus56.buildCount, 15);
+assert.deepEqual(opus56.outputCap, { kind: "exact", tokens: 128_000 });
+assert.equal(opus56.taskBudget, "128,000 tokens");
+assert.deepEqual(opus56.averageInference, { milliseconds: 608_347 });
+assert.equal(opus56.averageJsonSizeBytes, 30_446_292);
 
 const opus55 = getModelBenchmarkProfile("anthropic_claude_opus_5_5");
 assert.ok(opus55);
@@ -63,6 +106,16 @@ assert.deepEqual(opus55.averageInference, { milliseconds: 926_908 });
 assert.equal(getAverageBenchmarkInferenceTimeMs("anthropic_claude_opus_5_5"), 926_908);
 assert.equal(opus55.averageJsonSizeBytes, 40_090_284);
 assert.equal(opus55.note, undefined);
+
+const sonnet56 = getModelBenchmarkProfile("anthropic_claude_sonnet_5_6");
+assert.ok(sonnet56);
+assert.deepEqual(sonnet56.totalCost, { usd: 9.63, attemptCount: 15 });
+assert.equal(sonnet56.totalAttempts, 15);
+assert.equal(sonnet56.buildCount, 15);
+assert.deepEqual(sonnet56.outputCap, { kind: "exact", tokens: 128_000 });
+assert.equal(sonnet56.taskBudget, "128,000 tokens");
+assert.deepEqual(sonnet56.averageInference, { milliseconds: 394_978 });
+assert.equal(sonnet56.averageJsonSizeBytes, 59_433_882);
 
 const sonnet55 = getModelBenchmarkProfile("anthropic_claude_sonnet_5_5");
 assert.ok(sonnet55);
@@ -116,6 +169,21 @@ assert.deepEqual(grok47.totalCost, { usd: 42.40, attemptCount: 20 });
 assert.equal(grok47.totalAttempts, 20);
 assert.equal(grok47.buildCount, 15);
 
+const fable52 = getModelBenchmarkProfile("anthropic_claude_fable_5_2");
+assert.ok(fable52, "Claude Fable 5.2 should have verified benchmark details");
+assert.deepEqual(fable52.parameters, [
+  { label: "Thinking", value: "Adaptive" },
+  { label: "Reasoning effort", value: "Max" },
+  { label: "Sampling", value: "Provider default" },
+]);
+assert.deepEqual(fable52.outputCap, { kind: "exact", tokens: 128_000 });
+assert.equal(fable52.taskBudget, "128,000 tokens");
+assert.deepEqual(fable52.averageInference, { milliseconds: 774_919 });
+assert.equal(fable52.averageJsonSizeBytes, 43_778_882);
+assert.deepEqual(fable52.totalCost, { usd: 38.08, attemptCount: 15 });
+assert.equal(fable52.totalAttempts, 15);
+assert.equal(fable52.buildCount, 15);
+
 const haiku55 = getModelBenchmarkProfile("anthropic_claude_haiku_5_5");
 assert.ok(haiku55, "Claude Haiku 5.5 should have verified benchmark details");
 assert.deepEqual(haiku55.parameters, [
@@ -143,6 +211,45 @@ assert.equal(kimiK31Pro.averageJsonSizeBytes, 39_964_193);
 assert.deepEqual(kimiK31Pro.totalCost, { usd: 6.24, attemptCount: 16 });
 assert.equal(kimiK31Pro.totalAttempts, 16);
 assert.equal(kimiK31Pro.buildCount, 15);
+
+const neon = getModelBenchmarkProfile("gemini_4_neon");
+assert.ok(neon, "Gemini 4 Neon should have verified benchmark details");
+assert.deepEqual(neon.parameters, [
+  { label: "Thinking level", value: "XHigh" },
+  { label: "Sampling", value: "Provider default" },
+]);
+assert.deepEqual(neon.outputCap, { kind: "exact", tokens: 1_048_576 });
+assert.deepEqual(neon.averageInference, { milliseconds: 479_585 });
+assert.equal(neon.averageJsonSizeBytes, 19_483_540);
+assert.deepEqual(neon.totalCost, { usd: 3.9, attemptCount: 18 });
+assert.equal(neon.totalAttempts, 18);
+assert.equal(neon.buildCount, 15);
+
+const hydrogen = getModelBenchmarkProfile("gemini_4_hydrogen");
+assert.ok(hydrogen, "Gemini 4 Hydrogen should have verified benchmark details");
+assert.deepEqual(hydrogen.parameters, [
+  { label: "Thinking level", value: "XHigh" },
+  { label: "Sampling", value: "Provider default" },
+]);
+assert.deepEqual(hydrogen.outputCap, { kind: "exact", tokens: 1_048_576 });
+assert.deepEqual(hydrogen.averageInference, { milliseconds: 301_243 });
+assert.equal(hydrogen.averageJsonSizeBytes, 50_319_253);
+assert.deepEqual(hydrogen.totalCost, { usd: 6.96, attemptCount: 21 });
+assert.equal(hydrogen.totalAttempts, 21);
+assert.equal(hydrogen.buildCount, 15);
+
+const carbon = getModelBenchmarkProfile("gemini_4_carbon");
+assert.ok(carbon, "Gemini 4 Carbon should have verified benchmark details");
+assert.deepEqual(carbon.parameters, [
+  { label: "Thinking level", value: "High" },
+  { label: "Sampling", value: "Provider default" },
+]);
+assert.deepEqual(carbon.outputCap, { kind: "exact", tokens: 1_048_576 });
+assert.deepEqual(carbon.averageInference, { milliseconds: 960_925 });
+assert.equal(carbon.averageJsonSizeBytes, 43_303_551);
+assert.deepEqual(carbon.totalCost, { usd: 11.65, attemptCount: 25 });
+assert.equal(carbon.totalAttempts, 25);
+assert.equal(carbon.buildCount, 15);
 
 const gpt56 = getModelBenchmarkProfile("openai_gpt_5_6_sol");
 assert.ok(gpt56, "GPT 5.6 Sol Pro should have verified benchmark details");

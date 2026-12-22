@@ -32,6 +32,7 @@ import {
   metaReasoningEffortAttempts,
   modelRequiresReasoning,
   openAiReasoningEffortAttempts,
+  openAiUsesProReasoning,
   openRouterReasoningEnabledForModel,
   openRouterReasoningEffortAttempts as openRouterReasoningEffortAttemptsForModel,
   xaiAutomaticReasoningForModel,
@@ -188,7 +189,7 @@ function describeRequestedThinkingMode(opts: {
   }
 
   if (opts.provider === "openai") {
-    const usesProReasoning = opts.modelId.startsWith("gpt-5.6") || opts.modelId.startsWith("gpt-6");
+    const usesProReasoning = openAiUsesProReasoning(opts.modelId);
     const reasoningMode = usesProReasoning
       ? "reasoning_mode=pro,"
       : "";

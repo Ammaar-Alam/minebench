@@ -256,6 +256,172 @@ runProviderConfigTest("gemini family", {}, async (capture) => {
     "Direct Gemini 4 Argon trace should report the highest thinking level",
   );
 
+  // Hydrogen streams like Argon and adds an xhigh thinking level on top
+  const hydrogen = assertCatalogEntry({
+    key: "gemini_4_hydrogen",
+    provider: "gemini",
+    modelId: "gemini-4-hydrogen",
+    displayName: "Gemini 4 Hydrogen",
+    openRouterModelId: "google/gemini-4-hydrogen",
+    slug: "gemini-4-hydrogen",
+  });
+  assert.deepEqual(geminiThinkingConfigForModel(hydrogen.modelId), { thinkingLevel: "xhigh" });
+  assert.deepEqual(geminiThinkingConfigForModel(hydrogen.modelId, "high"), { thinkingLevel: "high" });
+  assert.throws(
+    () => geminiThinkingConfigForModel(hydrogen.modelId, "minimal"),
+    /Supported values: xhigh, high, medium, low/,
+  );
+  assert.deepEqual(openRouterReasoningEffortAttempts(hydrogen.openRouterModelId!), [
+    "xhigh",
+    "high",
+    "medium",
+    "low",
+  ]);
+  assert.equal(modelRequiresReasoning(hydrogen.openRouterModelId!), true);
+  capture.respondWith((request) => {
+    if (!request.url.includes("/models/gemini-4-hydrogen:")) return null;
+    const events = [
+      { candidates: [{ content: { parts: [{ text: "planning", thought: true }] } }] },
+      { candidates: [{ content: { parts: [{ text: build }] }, finishReason: "STOP" }] },
+    ];
+    return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""), {
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  });
+  const hydrogenRun = await runGeneration(capture, {
+    modelKey: hydrogen.key,
+    maxAttempts: 1,
+    providerKeys: { gemini: "test-google-key" },
+  });
+  capture.respondWith(null);
+  assert.equal(hydrogenRun.result.rawText, build);
+  const hydrogenRequests = hydrogenRun.requests.filter((request) =>
+    request.url.includes("/models/gemini-4-hydrogen:streamGenerateContent"),
+  );
+  assert.equal(hydrogenRequests.length, 1);
+  const hydrogenConfig = hydrogenRequests[0].body.generationConfig as Record<string, unknown>;
+  assert.deepEqual(hydrogenConfig.thinkingConfig, { thinkingLevel: "xhigh", includeThoughts: true });
+  assert.equal(Object.hasOwn(hydrogenConfig, "temperature"), false);
+  assertTraceLine(
+    hydrogenRun.traces,
+    [
+      "Routing via direct gemini provider (gemini-4-hydrogen)",
+      "thinking_mode=thinking_level=xhigh",
+      "temperature=default",
+    ],
+    "Direct Gemini 4 Hydrogen trace should report the xhigh thinking level",
+  );
+
+  // Neon shares the Neon request contract
+  const neon = assertCatalogEntry({
+    key: "gemini_4_neon",
+    provider: "gemini",
+    modelId: "gemini-4-neon",
+    displayName: "Gemini 4 Neon",
+    openRouterModelId: "google/gemini-4-neon",
+    slug: "gemini-4-neon",
+  });
+  assert.deepEqual(geminiThinkingConfigForModel(neon.modelId), { thinkingLevel: "xhigh" });
+  assert.deepEqual(geminiThinkingConfigForModel(neon.modelId, "high"), { thinkingLevel: "high" });
+  assert.throws(
+    () => geminiThinkingConfigForModel(neon.modelId, "minimal"),
+    /Supported values: xhigh, high, medium, low/,
+  );
+  assert.deepEqual(openRouterReasoningEffortAttempts(neon.openRouterModelId!), [
+    "xhigh",
+    "high",
+    "medium",
+    "low",
+  ]);
+  assert.equal(modelRequiresReasoning(neon.openRouterModelId!), true);
+  capture.respondWith((request) => {
+    if (!request.url.includes("/models/gemini-4-neon:")) return null;
+    const events = [
+      { candidates: [{ content: { parts: [{ text: "planning", thought: true }] } }] },
+      { candidates: [{ content: { parts: [{ text: build }] }, finishReason: "STOP" }] },
+    ];
+    return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""), {
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  });
+  const neonRun = await runGeneration(capture, {
+    modelKey: neon.key,
+    maxAttempts: 1,
+    providerKeys: { gemini: "test-google-key" },
+  });
+  capture.respondWith(null);
+  assert.equal(neonRun.result.rawText, build);
+  const neonRequests = neonRun.requests.filter((request) =>
+    request.url.includes("/models/gemini-4-neon:streamGenerateContent"),
+  );
+  assert.equal(neonRequests.length, 1);
+  const neonConfig = neonRequests[0].body.generationConfig as Record<string, unknown>;
+  assert.deepEqual(neonConfig.thinkingConfig, { thinkingLevel: "xhigh", includeThoughts: true });
+  assert.equal(Object.hasOwn(neonConfig, "temperature"), false);
+  assertTraceLine(
+    neonRun.traces,
+    [
+      "Routing via direct gemini provider (gemini-4-neon)",
+      "thinking_mode=thinking_level=xhigh",
+      "temperature=default",
+    ],
+    "Direct Gemini 4 Neon trace should report the xhigh thinking level",
+  );
+
+  // Carbon shares the Argon request contract
+  const carbon = assertCatalogEntry({
+    key: "gemini_4_carbon",
+    provider: "gemini",
+    modelId: "gemini-4-carbon",
+    displayName: "Gemini 4 Carbon",
+    openRouterModelId: "google/gemini-4-carbon",
+    slug: "gemini-4-carbon",
+  });
+  assert.deepEqual(geminiThinkingConfigForModel(carbon.modelId), { thinkingLevel: "high" });
+  assert.throws(
+    () => geminiThinkingConfigForModel(carbon.modelId, "minimal"),
+    /Supported values: high, medium, low/,
+  );
+  assert.deepEqual(openRouterReasoningEffortAttempts(carbon.openRouterModelId!), [
+    "high",
+    "medium",
+    "low",
+  ]);
+  assert.equal(modelRequiresReasoning(carbon.openRouterModelId!), true);
+  capture.respondWith((request) => {
+    if (!request.url.includes("/models/gemini-4-carbon:")) return null;
+    const events = [
+      { candidates: [{ content: { parts: [{ text: "planning", thought: true }] } }] },
+      { candidates: [{ content: { parts: [{ text: build }] }, finishReason: "STOP" }] },
+    ];
+    return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""), {
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  });
+  const carbonRun = await runGeneration(capture, {
+    modelKey: carbon.key,
+    maxAttempts: 1,
+    providerKeys: { gemini: "test-google-key" },
+  });
+  capture.respondWith(null);
+  assert.equal(carbonRun.result.rawText, build);
+  const carbonRequests = carbonRun.requests.filter((request) =>
+    request.url.includes("/models/gemini-4-carbon:streamGenerateContent"),
+  );
+  assert.equal(carbonRequests.length, 1);
+  const carbonConfig = carbonRequests[0].body.generationConfig as Record<string, unknown>;
+  assert.deepEqual(carbonConfig.thinkingConfig, { thinkingLevel: "high", includeThoughts: true });
+  assert.equal(Object.hasOwn(carbonConfig, "temperature"), false);
+  assertTraceLine(
+    carbonRun.traces,
+    [
+      "Routing via direct gemini provider (gemini-4-carbon)",
+      "thinking_mode=thinking_level=high",
+      "temperature=default",
+    ],
+    "Direct Gemini 4 Carbon trace should report the highest thinking level",
+  );
+
   // A dropped stream resumes from its last checkpoint and drops the uncommitted text
   const sse = (event: unknown) => new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`);
   const droppedChunks = [

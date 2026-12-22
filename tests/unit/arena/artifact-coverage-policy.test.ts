@@ -78,6 +78,12 @@ async function main() {
   assert.equal(meshFactsRequirements.length, 1);
   assert.ok(meshFactsRequirements[0]?.refs[0]?.path.endsWith(`/full-${checksum}.mbf1`));
 
+  const meshRequirements = expectations.required.filter(
+    (requirement) => requirement.kind === "snapshot-mesh",
+  );
+  assert.equal(meshRequirements.length, 1);
+  assert.ok(meshRequirements[0]?.refs[0]?.path.endsWith(`/full-${checksum}.mbq3`));
+
   const persistedSnapshotClass = expectedArtifactRequirements({
     id: "build-2",
     blockCount: 600_000,
