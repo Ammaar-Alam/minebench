@@ -326,8 +326,8 @@ export function expectedSnapshotArtifactTargets(
   targets.push({ variant: "full", format: "binary" });
   if (voxelBuildBlockCount(prepared.fullBuild) >= ARENA_MESH_FACTS_MIN_BLOCKS) {
     targets.push({ variant: "full", format: "mesh-facts" });
-    if (prepared.meshSource) targets.push({ variant: "full", format: "mesh" });
   }
+  if (prepared.meshSource) targets.push({ variant: "full", format: "mesh" });
 
   return targets;
 }

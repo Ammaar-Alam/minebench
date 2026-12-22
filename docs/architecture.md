@@ -46,11 +46,15 @@ not rewrite the original model output or its benchmark metrics.
 | MBV4 | Compact validated block data | Palette names plus packed coordinates and palette indices |
 | MBA4 | Arena delivery container for MBV4 | Small response metadata followed by an MBV4 body |
 | MBF1 | Pre-meshed facts for large full builds | MBV4 blocks, visible-face masks, and packed ambient-occlusion levels |
+| MBQ3 | Finished mesh for every full build | Merged surfaces, without blocks |
 
 The stored `.mbv4` arena object is an MBA4 container whose block body uses
 MBV4. MBF1 is used for full builds with at least 150,000 validated renderable
 blocks. It moves face visibility and ambient-occlusion work out of the browser's
 critical path while preserving the same final Three.js geometry contract.
+
+MBQ3 is made from the unfiltered build, so solid blocks have no inner walls around
+hidden blocks. Exports and the explorer need blocks, so they request MBF1.
 
 Gzip wraps source and derived artifacts in Storage and over the network; it is
 transport compression, not another build representation.
@@ -65,12 +69,14 @@ flowchart TD
     ROW --> PREPARE["Prepare render build<br/>and surface preview"]
 
     PREPARE --> V4["MBA4 / MBV4<br/>preview when needed + full"]
+    PREPARE --> MESH["MBQ3 full<br/>finished mesh"]
     PREPARE --> SIZE{"Full renderable blocks<br/>≥ 150,000?"}
     SIZE -- yes --> FACTS["MBF1 full<br/>blocks + visibility + AO"]
     SIZE -- no --> V4
 
     V4 --> STORE[("Checksum-addressed artifacts")]
     FACTS --> STORE
+    MESH --> STORE
     STORE --> AUDIT{"Required artifacts present<br/>and valid?"}
     AUDIT -- no --> STOP["Publication stops"]
     AUDIT -- yes --> ENABLE["Enable model<br/>and invalidate caches"]
@@ -137,16 +143,20 @@ object access.
 ```mermaid
 flowchart TD
     MATCHUP["Matchup shell<br/>blind refs + load hints"] --> INITIAL["Initial variant request<br/>preview or full"]
-    MATCHUP --> FULL["Authoritative full request<br/>format=mbf1"]
+    MATCHUP --> FULL["Authoritative full request<br/>format=mbq3"]
 
     INITIAL --> ROUTE["Build route"]
     FULL --> ROUTE
     ROUTE --> TOKEN["Validate blind token<br/>and resolve artifact"]
-    TOKEN --> CHOOSE{"Full build<br/>≥ 150,000 blocks?"}
+    TOKEN --> STORED{"Stored mesh?"}
+    STORED -- yes --> MBQ3["Identity-free MBQ3"]
+    STORED -- no --> CHOOSE{"Full build<br/>≥ 150,000 blocks?"}
 
     CHOOSE -- no --> MBA4["MBA4 / MBV4"]
     CHOOSE -- yes --> MBF1["Identity-free MBF1"]
 
+    MBQ3 --> MESHDECODE["Decode finished mesh"]
+    MESHDECODE --> GEOMETRY
     MBA4 --> DECODE["Decode to packed blocks"]
     MBF1 --> FACTDECODE["Decode blocks + mesh facts"]
 

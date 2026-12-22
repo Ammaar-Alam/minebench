@@ -173,9 +173,9 @@ export function expectedArtifactRequirements(
         variant: "full",
         refs: meshFactsRef ? [meshFactsRef] : [],
       });
-      const meshRef = getSnapshotArtifactRef(row.id, "full", checksum, "mesh");
-      required.push({ kind: "snapshot-mesh", variant: "full", refs: meshRef ? [meshRef] : [] });
     }
+    const meshRef = getSnapshotArtifactRef(row.id, "full", checksum, "mesh");
+    required.push({ kind: "snapshot-mesh", variant: "full", refs: meshRef ? [meshRef] : [] });
   }
 
   return {

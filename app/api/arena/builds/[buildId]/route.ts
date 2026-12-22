@@ -144,9 +144,7 @@ function isOptimizedFormatDelivered(
   served: ArenaBuildMetricObservation["servedFormat"],
   meshFactsExpected: boolean,
 ): boolean {
-  if (requested === "mbq3") {
-    return served === (meshFactsExpected ? "mesh" : "binary");
-  }
+  if (requested === "mbq3") return served === "mesh";
   if (requested === "mbf1") {
     return served === (meshFactsExpected ? "mesh-facts" : "binary");
   }
@@ -536,7 +534,7 @@ export async function GET(
   const artifactFormats: ArenaSnapshotArtifactFormat[] =
     binaryArtifactRequested
       ? [
-          ...(meshFormatRequested && meshFactsArtifactRequested ? (["mesh"] as const) : []),
+          ...(meshFormatRequested && variant === "full" ? (["mesh"] as const) : []),
           ...(meshFactsArtifactRequested ? (["mesh-facts"] as const) : []),
           "binary",
           ...(fullUsesStreamDelivery ? [] : (["json"] as const)),
