@@ -221,6 +221,9 @@ async function fetchSnapshot(
         }),
       );
       return await delivery.readPayload(res, format, new Response(body));
+    } catch (err: unknown) {
+      // chrome reports an aborted body as a network error
+      throw timed.signal.aborted ? new DOMException("Aborted", "AbortError") : err;
     } finally {
       timed.cleanup();
     }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { computeFaceAO, computePackedFaceAO, DIRS, SpatialBlockTable } from "../../../lib/voxel/ambientOcclusion";
+import { computePackedFaceAO, DIRS, SpatialBlockTable } from "../../../lib/voxel/ambientOcclusion";
 import { MAX_VOXEL_COORDINATE } from "../../../lib/voxel/coordinateKeys";
 import { WORLD_QUAD_AO_LEVELS } from "../../../lib/voxel/worldQuadData";
 
@@ -25,16 +25,14 @@ for (const anchor of [0, 20, 1023, MAX_VOXEL_COORDINATE]) {
         return WORLD_QUAD_AO_LEVELS[3 - Number(a) - Number(b) - Number(isOccluding(corner.diag))];
       });
       const calls = new Map<string, number>();
-      const actual = computeFaceAO(direction, anchor, anchor, anchor, {
+      const packed = computePackedFaceAO(direction, anchor, anchor, anchor, {
         get(x, y, z) {
           const key = `${x},${y},${z}`;
           calls.set(key, (calls.get(key) ?? 0) + 1);
           return table.get(x, y, z);
         },
       }, occluding);
-      assert.deepEqual(actual, expected, `${anchor}/${direction.face}/${mask}`);
-      const packed = computePackedFaceAO(direction, anchor, anchor, anchor, table, occluding);
-      expected.forEach((factor, corner) => assert.equal((packed >>> (corner * 2)) & 3, Math.round((factor - .58) / .42 * 3)));
+      expected.forEach((factor, corner) => assert.equal(WORLD_QUAD_AO_LEVELS[(packed >>> (corner * 2)) & 3], factor, `${anchor}/${direction.face}/${mask}`));
       assert.ok([...calls.values()].every((count) => count === 1), "each face neighbor is sampled at most once");
       cases += 1;
     }

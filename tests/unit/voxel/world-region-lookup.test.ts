@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { computeFaceAO, computeVisibleFaceMask, DIRS, SpatialBlockTable } from "@/lib/voxel/ambientOcclusion";
+import { computePackedFaceAO, computeVisibleFaceMask, DIRS, SpatialBlockTable } from "@/lib/voxel/ambientOcclusion";
 import { createWorldRegionBlockTable } from "@/lib/voxel/worldRegionMesh";
 
 const size = { x: 384, y: 256, z: 512 };
@@ -22,7 +22,7 @@ for (let x = 1; x < 6; x += 1) for (let y = 1; y < 6; y += 1) for (let z = 1; z 
     assert.equal(computeVisibleFaceMask(x, y, z, typeId, table, occluding), computeVisibleFaceMask(x, y, z, typeId, reference, occluding), "opaque aliases must preserve distinct transparent boundaries");
   }
   for (const direction of DIRS) {
-    assert.deepEqual(computeFaceAO(direction, x, y, z, table, occluding), computeFaceAO(direction, x, y, z, reference, occluding));
+    assert.equal(computePackedFaceAO(direction, x, y, z, table, occluding), computePackedFaceAO(direction, x, y, z, reference, occluding));
   }
 }
 table.set(100, 100, 0, 1);

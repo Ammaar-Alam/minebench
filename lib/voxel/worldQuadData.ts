@@ -3,6 +3,7 @@ import { getRenderKind, hasLeafTint, WATER_BLOCK_ID } from "@/lib/blocks/registr
 import type { Face } from "@/lib/blocks/textures";
 import type { SerializedBuildBounds, WorldQuadAnchor, WorldSurfaceTilePage } from "@/lib/voxel/meshTypes";
 
+// also the byte order in stored files
 export const WORLD_QUAD_BUCKET_NAMES = ["opaque", "cutout", "transparent", "water", "emissive"] as const;
 export type WorldQuadBucketName = (typeof WORLD_QUAD_BUCKET_NAMES)[number];
 export type WorldQuadTintIndex = 0 | 1 | 2 | 3;
@@ -12,8 +13,8 @@ export type WorldQuadBucket = {
   wordCount: number;
 };
 
-// stored mesh files and the browser mesh cache hold these words as they are
-// so a new layout needs a new magic in meshArtifact.ts and CACHE_VERSION in meshPayloadCache.ts
+// stored files and the browser cache hold these words as they are, so a new layout
+// needs new versions in meshArtifact.ts, worldMesh.ts and meshPayloadCache.ts
 export const WORLD_QUAD_WORDS = 4;
 export const WORLD_QUAD_FIELD_MAX = 1023;
 export const WORLD_QUAD_TINT_WHITE: WorldQuadTintIndex = 0;

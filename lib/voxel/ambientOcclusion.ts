@@ -1,5 +1,4 @@
 import type { Face } from "@/lib/blocks/textures";
-import { WORLD_QUAD_AO_LEVELS } from "@/lib/voxel/worldQuadData";
 import {
   encodeVoxelPositionKey,
   hashVoxelPositionKey,
@@ -354,17 +353,4 @@ export function computePackedFaceAO(
     (cornerLevel(d.corners[1], ox, oy, oz, table, materialOccluding, sideBFirst ? a0 : a1, sideBFirst ? b1 : b0) << 2) |
     (cornerLevel(opposite, ox, oy, oz, table, materialOccluding, a1, b1) << 4) |
     (cornerLevel(d.corners[3], ox, oy, oz, table, materialOccluding, sideBFirst ? a1 : a0, sideBFirst ? b0 : b1) << 6);
-}
-
-export function computeFaceAO(
-  d: Direction, bx: number, by: number, bz: number,
-  table: SpatialBlockLookup, materialOccluding: Uint8Array,
-): readonly [number, number, number, number] {
-  const packed = computePackedFaceAO(d, bx, by, bz, table, materialOccluding);
-  return [
-    WORLD_QUAD_AO_LEVELS[packed & 3],
-    WORLD_QUAD_AO_LEVELS[(packed >>> 2) & 3],
-    WORLD_QUAD_AO_LEVELS[(packed >>> 4) & 3],
-    WORLD_QUAD_AO_LEVELS[packed >>> 6]!,
-  ];
 }

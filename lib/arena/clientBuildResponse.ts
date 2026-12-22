@@ -380,7 +380,6 @@ function parseBuildStreamEvent(line: string): ArenaBuildStreamEvent | null {
       value.buildId.length > 0 &&
       isVariant(value.variant) &&
       (value.checksum === null || typeof value.checksum === "string") &&
-      typeof value.serverValidated === "boolean" &&
       isNonNegativeInt(value.totalBlocks) &&
       isNonNegativeInt(value.chunkCount) &&
       isNonNegativeInt(value.chunkBlockCount) &&
