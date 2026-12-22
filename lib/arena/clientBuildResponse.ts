@@ -463,11 +463,7 @@ export async function readBuildVariantStream(
   options?: {
     signal?: AbortSignal;
     onStage?: (stage: "body_complete" | "stream_decode_complete") => void;
-    onProgress?: (
-      build: RenderableVoxelBuild,
-      progress: BuildStreamProgress,
-      metadata: { serverValidated: boolean },
-    ) => void;
+    onProgress?: (build: RenderableVoxelBuild, progress: BuildStreamProgress) => void;
   },
 ): Promise<BuildVariantStreamResponse> {
   if (!response.body) throw new IncompleteBuildStreamError("Build stream is unavailable");
@@ -572,16 +568,12 @@ export async function readBuildVariantStream(
         totalBlocks = event.totalBlocks;
         chunkCount = event.chunkCount;
         reservePackedVoxelBlocks(packed, totalBlocks);
-        options?.onProgress?.(
-          voxelBuild,
-          {
-            receivedBlocks: packed.count,
-            totalBlocks,
-            chunkIndex: null,
-            chunkCount,
-          },
-          { serverValidated },
-        );
+        options?.onProgress?.(voxelBuild, {
+          receivedBlocks: packed.count,
+          totalBlocks,
+          chunkIndex: null,
+          chunkCount,
+        });
         return;
       }
       if (!variant || totalBlocks === null || chunkCount === null) {
@@ -601,16 +593,12 @@ export async function readBuildVariantStream(
         if (event.receivedBlocks !== packed.count || packed.count > totalBlocks) {
           throw new Error("Build stream block count is inconsistent");
         }
-        options?.onProgress?.(
-          voxelBuild,
-          {
-            receivedBlocks: packed.count,
-            totalBlocks,
-            chunkIndex: event.index,
-            chunkCount,
-          },
-          { serverValidated },
-        );
+        options?.onProgress?.(voxelBuild, {
+          receivedBlocks: packed.count,
+          totalBlocks,
+          chunkIndex: event.index,
+          chunkCount,
+        });
         return;
       }
       if (event.totalBlocks !== totalBlocks) {

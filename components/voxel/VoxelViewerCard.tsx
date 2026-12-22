@@ -1,16 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, ReactNode, RefObject } from "react";
-import {
-  VoxelLoadingHud,
-  formatVoxelLoadingMessage,
-  type VoxelLoadingProgress,
-} from "@/components/voxel/VoxelLoadingHud";
-import {
-  VoxelViewer,
-  type VoxelViewerBuildProgress,
-  type VoxelViewerHandle,
-} from "@/components/voxel/VoxelViewer";
+import { useEffect, useMemo, useState, ReactNode, RefObject } from "react";
+import { VoxelLoadingHud } from "@/components/voxel/VoxelLoadingHud";
+import { VoxelViewer, type VoxelViewerHandle } from "@/components/voxel/VoxelViewer";
+import { useBuildStatus } from "@/components/voxel/useBuildStatus";
 import { VoxelBuildExportButton } from "@/components/voxel/VoxelBuildExportButton";
 import { VoxelEmptyState } from "@/components/voxel/VoxelEmptyState";
 import {
@@ -18,26 +11,22 @@ import {
   useVoxelExplorerActive,
 } from "@/components/voxel/VoxelExplorerLauncher";
 import type { VoxelExplorerBuild } from "@/components/voxel/explorer/builds";
-import { MAX_BLOCKS_BY_GRID, type GridSize } from "@/lib/ai/limits";
+import type { GridSize } from "@/lib/ai/limits";
 import { formatBuildSetup } from "@/lib/arena/buildSetup";
-import { getPalette } from "@/lib/blocks/palettes";
 import { formatBuildDuration, formatBuildJsonSize } from "@/lib/buildMetrics";
 import type { VoxelViewerBuildMetrics } from "@/lib/voxel/mesh";
 import type { VoxelMeshPayload } from "@/lib/voxel/meshTypes";
-import type { VoxelBuild } from "@/lib/voxel/types";
 import {
   toObjectBackedVoxelBuild,
   voxelBuildBlockCount,
-  voxelBuildBlocksRef,
   type RenderableVoxelBuild,
 } from "@/lib/voxel/packedBlocks";
-import { validateVoxelBuild } from "@/lib/voxel/validate";
-import { parseVoxelWorldManifest } from "@/lib/voxel/world";
 
 export function VoxelViewerCard({
   title,
   subtitle,
-  voxelBuild,
+  voxelBuild: build,
+  sourceBuild,
   expectedBlockCount,
   meshCacheKey,
   getPremeshedPayloadPromise,
@@ -46,7 +35,6 @@ export function VoxelViewerCard({
   autoRotate = true,
   animateIn,
   onBuildReadyChange,
-  onFirstRenderReadyChange,
   onBuildMetrics,
   isLoading,
   loadingMode = "overlay",
@@ -65,19 +53,17 @@ export function VoxelViewerCard({
   enableBuildExport = false,
   exportLabel,
   exportPrompt,
-  exportDisabled,
-  exportDisabledReason,
   explorer,
   actions,
   jsonBytes,
   viewerRef,
-  skipValidation = false,
   embedded = false,
-  useFirstRenderReady = false,
 }: {
   title: string;
   subtitle?: ReactNode;
-  voxelBuild: unknown | null;
+  voxelBuild: RenderableVoxelBuild | null;
+  // the shapes the model wrote, for the JSON view
+  sourceBuild?: RenderableVoxelBuild;
   expectedBlockCount?: number;
   meshCacheKey?: string | null;
   getPremeshedPayloadPromise?: () => Promise<VoxelMeshPayload> | null;
@@ -85,9 +71,7 @@ export function VoxelViewerCard({
   gridSize?: GridSize;
   autoRotate?: boolean;
   animateIn?: boolean;
-  useFirstRenderReady?: boolean;
   onBuildReadyChange?: (ready: boolean) => void;
-  onFirstRenderReadyChange?: (ready: boolean) => void;
   onBuildMetrics?: (metrics: VoxelViewerBuildMetrics) => void;
   isLoading?: boolean;
   loadingMode?: "overlay" | "silent";
@@ -106,8 +90,6 @@ export function VoxelViewerCard({
   enableBuildExport?: boolean;
   exportLabel?: string;
   exportPrompt?: string;
-  exportDisabled?: boolean;
-  exportDisabledReason?: string;
   explorer?: Omit<VoxelExplorerBuild, "blockCount" | "palette" | "voxelBuild"> & {
     onContinue?: () => void;
     onExit?: () => void;
@@ -115,61 +97,13 @@ export function VoxelViewerCard({
   actions?: ReactNode;
   jsonBytes?: number | null;
   viewerRef?: RefObject<VoxelViewerHandle | null>;
-  skipValidation?: boolean;
   embedded?: boolean;
 }) {
-  type PlacementProgressState = VoxelLoadingProgress & { stageLabel?: string | null };
   // let initial data requests start before warming empty WebGL viewers
-  const [viewerMounted, setViewerMounted] = useState(Boolean(voxelBuild));
+  const [viewerMounted, setViewerMounted] = useState(Boolean(build));
   useEffect(() => setViewerMounted(true), []);
 
-  const isLikelyVoxelBuild = (value: unknown): value is RenderableVoxelBuild => {
-    if (!value || typeof value !== "object") return false;
-    const candidate = value as Partial<RenderableVoxelBuild>;
-    return candidate.version === "1.0" && Array.isArray(candidate.blocks);
-  };
-
-  const rendered = useMemo(() => {
-    if (!voxelBuild)
-      return {
-        build: null as RenderableVoxelBuild | null,
-        warnings: [] as string[],
-        error: null as string | null,
-      };
-    if (skipValidation && isLikelyVoxelBuild(voxelBuild)) {
-      return {
-        build: voxelBuild,
-        warnings: [] as string[],
-        error: null as string | null,
-      };
-    }
-    if (isLikelyVoxelBuild(voxelBuild) && voxelBuild.world) {
-      const parsed = parseVoxelWorldManifest(voxelBuild.world.manifest, {
-        allowLocalBlobRefs: Boolean(voxelBuild.world.resolvePart),
-      });
-      return parsed.ok
-        ? { build: voxelBuild, warnings: [], error: null }
-        : { build: null, warnings: [], error: parsed.error };
-    }
-    const paletteDefs = getPalette(palette);
-    const maxBlocks = MAX_BLOCKS_BY_GRID[gridSize] ?? MAX_BLOCKS_BY_GRID[256];
-    // Validation walks block objects, so a packed build is materialized for it.
-    // That only happens when the server has not already validated the payload.
-    const validated = validateVoxelBuild(
-      isLikelyVoxelBuild(voxelBuild) ? toObjectBackedVoxelBuild(voxelBuild) : voxelBuild,
-      {
-        gridSize,
-        palette: paletteDefs,
-        maxBlocks,
-      },
-    );
-    if (!validated.ok) return { build: null, warnings: [], error: validated.error };
-    return { build: validated.value.build, warnings: validated.value.warnings, error: null };
-  }, [voxelBuild, gridSize, palette, skipValidation]);
-
-  const build: RenderableVoxelBuild | null = rendered.build;
-  const buildBlocksRef = build ? voxelBuildBlocksRef(build) : null;
-  const warnings = metrics?.warnings ?? rendered.warnings;
+  const warnings = metrics?.warnings ?? [];
   const blockCount = metrics?.blockCount ?? voxelBuildBlockCount(build);
   const explorerActive = useVoxelExplorerActive();
   const explorerBuild = explorer && build
@@ -178,14 +112,6 @@ export function VoxelViewerCard({
   const isThinking = Boolean(isLoading && attempt && attempt > 0 && !debugRawText);
   const [preferredView, setPreferredView] = useState<"build" | "json">("build");
   const [showRawBuildJson, setShowRawBuildJson] = useState(false);
-  const [viewerReady, setViewerReady] = useState(false);
-  const [placementProgress, setPlacementProgress] = useState<PlacementProgressState | null>(null);
-  const [placementError, setPlacementError] = useState<string | null>(null);
-  const combinedError = error ?? placementError ?? rendered.error ?? undefined;
-  const verboseError = Boolean(combinedError && (combinedError.length > 180 || combinedError.includes("\n")));
-  const errorSummary = verboseError ? "The build data couldn’t be read." : combinedError;
-  const errorDetails = retryReason ?? (verboseError ? combinedError : undefined);
-
   const modelOutputText = useMemo(() => {
     const explicitText =
       (typeof jsonText === "string" ? jsonText : undefined) ??
@@ -196,24 +122,20 @@ export function VoxelViewerCard({
   }, [jsonText, debugRawText]);
 
   const buildJsonText = useMemo(() => {
-    if (!enableBuildJsonToggle || !voxelBuild) return "";
+    const source = sourceBuild ?? build;
+    if (!enableBuildJsonToggle || !source) return "";
     try {
-      if (isLikelyVoxelBuild(voxelBuild) && voxelBuild.world) {
-        if (!voxelBuild.boxes?.length && !voxelBuild.lines?.length && !voxelBuild.blocks.length) return "";
-        const { version, boxes, lines, blocks } = voxelBuild;
+      if (source.world) {
+        if (!source.boxes?.length && !source.lines?.length && !source.blocks.length) return "";
+        const { version, boxes, lines, blocks } = source;
         return JSON.stringify({ version, boxes, lines, blocks }, null, 2);
       }
-      return JSON.stringify(
-        isLikelyVoxelBuild(voxelBuild) ? toObjectBackedVoxelBuild(voxelBuild) : voxelBuild,
-        null,
-        2,
-      );
+      return JSON.stringify(toObjectBackedVoxelBuild(source), null, 2);
     } catch {
       return "";
     }
-  }, [enableBuildJsonToggle, voxelBuild]);
+  }, [enableBuildJsonToggle, sourceBuild, build]);
 
-  const hasBuildView = Boolean(build);
   const hasModelOutputJson = modelOutputText.trim().length > 0;
   const hasRawBuildJson = buildJsonText.trim().length > 0;
   const hasJsonView = hasModelOutputJson || hasRawBuildJson;
@@ -254,86 +176,18 @@ export function VoxelViewerCard({
           ? "Streaming…"
           : "Generating…");
   const showLoadingOverlay = loadingMode !== "silent";
-  const [firstRenderReady, setFirstRenderReady] = useState(false);
-  const placementLoading = Boolean(
-    showBuildView &&
-      build &&
-      !combinedError &&
-      !(useFirstRenderReady ? firstRenderReady : viewerReady),
+  const status = useBuildStatus(
+    build,
+    palette,
+    isLoading ? { label: loadingLabel, progress: loadingProgress } : null,
   );
-  const hudProgress = isLoading
-    ? loadingProgress
-      ? {
-          receivedBlocks: loadingProgress.receivedBlocks,
-          totalBlocks: loadingProgress.totalBlocks,
-        }
-      : null
-    : placementProgress ??
-      (placementLoading
-        ? {
-            receivedBlocks: 0,
-            totalBlocks: voxelBuildBlockCount(build),
-          }
-        : null);
-  const hudLabel = isLoading
-    ? loadingLabel
-    : formatVoxelLoadingMessage(placementProgress?.stageLabel ?? "Placing blocks", placementProgress);
-  const showLoadingHud = Boolean((isLoading || placementLoading) && showBuildView && showLoadingOverlay);
-
-  useEffect(() => {
-    setViewerReady(false);
-    setFirstRenderReady(false);
-    setPlacementProgress(null);
-    setPlacementError(null);
-  }, [buildBlocksRef, palette]);
-
-  const handleBuildReadyChange = useCallback(
-    (ready: boolean) => {
-      setViewerReady(ready);
-      if (ready) {
-        if (!build?.world) setPlacementProgress(null);
-        setPlacementError(null);
-      }
-      onBuildReadyChange?.(ready);
-    },
-    [build?.world, onBuildReadyChange],
+  const combinedError = error ?? status.error ?? undefined;
+  const verboseError = Boolean(combinedError && (combinedError.length > 180 || combinedError.includes("\n")));
+  const errorSummary = verboseError ? "The build data couldn’t be read." : combinedError;
+  const errorDetails = retryReason ?? (verboseError ? combinedError : undefined);
+  const showLoadingHud = Boolean(
+    (isLoading || (status.placing && !combinedError)) && showBuildView && showLoadingOverlay,
   );
-
-  const handleFirstRenderReadyChange = useCallback(
-    (ready: boolean) => {
-      setFirstRenderReady(ready);
-      if (ready) {
-        if (!build?.world) setPlacementProgress(null);
-        setPlacementError(null);
-      }
-      onFirstRenderReadyChange?.(ready);
-    },
-    [build?.world, onFirstRenderReadyChange],
-  );
-
-  const handleBuildProgressChange = useCallback(
-    (progress: VoxelViewerBuildProgress | null) => {
-      if (!progress) {
-        setPlacementProgress(null);
-        return;
-      }
-      setPlacementProgress({
-        receivedBlocks: Math.max(0, Math.floor(progress.processedBlocks)),
-        totalBlocks: Math.max(1, Math.floor(progress.totalBlocks)),
-        stageLabel: progress.stageLabel ?? null,
-      });
-    },
-    [],
-  );
-
-  const handleBuildErrorChange = useCallback((message: string | null) => {
-    setPlacementError(message);
-    if (message) {
-      setPlacementProgress(null);
-      setViewerReady(false);
-      setFirstRenderReady(false);
-    }
-  }, []);
 
   return (
     <div className={embedded ? "overflow-hidden bg-card/25" : "mb-panel"}>
@@ -410,8 +264,6 @@ export function VoxelViewerCard({
                       palette={palette}
                       fileLabel={exportLabel ?? title}
                       promptText={exportPrompt}
-                      disabled={exportDisabled}
-                      disabledReason={exportDisabledReason}
                     />
                   ) : null}
                   {actions}
@@ -434,11 +286,9 @@ export function VoxelViewerCard({
               autoRotate={autoRotate}
               // During progressive hydration, avoid restarting reveal animation on each chunk update.
               animateIn={Boolean(animateIn && !isLoading)}
-              onBuildReadyChange={handleBuildReadyChange}
-              onFirstRenderReadyChange={handleFirstRenderReadyChange}
+              onBuildReadyChange={onBuildReadyChange}
               onBuildMetrics={onBuildMetrics}
-              onBuildProgressChange={handleBuildProgressChange}
-              onBuildErrorChange={handleBuildErrorChange}
+              {...status.viewerProps}
             />
           ) : null}
 
@@ -466,17 +316,17 @@ export function VoxelViewerCard({
 
           {showLoadingHud ? (
             <VoxelLoadingHud
-              label={hudLabel}
-              progress={hudProgress}
+              label={status.label}
+              progress={status.progress}
               elapsed={elapsed}
               attempt={attempt}
               retryReason={retryReason}
             />
           ) : null}
 
-          {build?.world && placementProgress && viewerReady && showBuildView && !explorerActive && !combinedError && !showLoadingHud ? (
+          {build?.world && status.progress && status.drawn && showBuildView && !explorerActive && !combinedError && !showLoadingHud ? (
             <div role="status" className="pointer-events-none absolute bottom-3 left-3 rounded-md bg-bg/75 px-3 py-2 text-xs text-muted backdrop-blur-sm">
-              {hudLabel}
+              {status.label}
             </div>
           ) : null}
 

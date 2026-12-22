@@ -17,10 +17,8 @@ import {
   formatVoxelLoadingMessage,
   type VoxelLoadingProgress,
 } from "@/components/voxel/VoxelLoadingHud";
-import type {
-  VoxelViewerBuildProgress,
-  VoxelViewerHandle,
-} from "@/components/voxel/VoxelViewer";
+import type { VoxelViewerHandle } from "@/components/voxel/VoxelViewer";
+import { useBuildStatus } from "@/components/voxel/useBuildStatus";
 import { VoxelBuildExportButton } from "@/components/voxel/VoxelBuildExportButton";
 import {
   VoxelExplorerLaunchButton,
@@ -558,46 +556,12 @@ const PromptBuildPreview = memo(function PromptBuildPreview({
       icon button (gif export); multiple buttons stack horizontally. */
   actions?: ReactNode;
 }) {
-  type PlacementProgressState = VoxelLoadingProgress & { stageLabel?: string | null };
-
-  const [viewerReady, setViewerReady] = useState(false);
-  const [placementProgress, setPlacementProgress] = useState<PlacementProgressState | null>(null);
   const explorerActive = useVoxelExplorerActive();
-  useEffect(() => {
-    setViewerReady(false);
-    setPlacementProgress(null);
-  }, [build?.buildId]);
-  const handleBuildReadyChange = useCallback((ready: boolean) => {
-    setViewerReady(ready);
-    if (ready) setPlacementProgress(null);
-  }, []);
-  const handleBuildProgressChange = useCallback(
-    (progress: VoxelViewerBuildProgress | null) => {
-      if (!progress) {
-        setPlacementProgress(null);
-        return;
-      }
-      setPlacementProgress({
-        receivedBlocks: Math.max(0, Math.floor(progress.processedBlocks)),
-        totalBlocks: Math.max(1, Math.floor(progress.totalBlocks)),
-        stageLabel: progress.stageLabel ?? null,
-      });
-    },
-    [],
+  const status = useBuildStatus(
+    build?.voxelBuild ?? null,
+    build?.palette ?? "simple",
+    loading ? { label: loadingLabel ?? "Retrieving build...", progress: loadingProgress } : null,
   );
-  const placementLoading = Boolean(build && !loading && !viewerReady);
-  const overlayProgress = loading
-    ? loadingProgress ?? null
-    : placementProgress ??
-      (placementLoading
-        ? {
-            receivedBlocks: 0,
-            totalBlocks: build?.blockCount ?? null,
-          }
-        : null);
-  const overlayLabel = loading
-    ? loadingLabel ?? "Retrieving build..."
-    : formatVoxelLoadingMessage(placementProgress?.stageLabel ?? "Placing blocks", placementProgress);
 
   const meshCacheKey = useMemo(() => {
     if (!build?.checksum) return null;
@@ -613,8 +577,8 @@ const PromptBuildPreview = memo(function PromptBuildPreview({
     return (
       <div className={`relative flex w-full items-center justify-center overflow-hidden rounded-md bg-bg/42 ring-1 ring-border/65 ${heightClass}`}>
         <VoxelLoadingHud
-          label={overlayLabel}
-          progress={overlayProgress}
+          label={status.label}
+          progress={status.progress}
           className="pointer-events-none absolute left-2.5 top-2.5 z-20"
         />
       </div>
@@ -639,20 +603,22 @@ const PromptBuildPreview = memo(function PromptBuildPreview({
           meshCacheKey={meshCacheKey}
           autoRotate
           showControls={false}
-          onBuildReadyChange={handleBuildReadyChange}
-          onBuildProgressChange={handleBuildProgressChange}
+          {...status.viewerProps}
           onBuildMetrics={(metrics) => {
             if (!build?.checksum) return;
             enqueueVoxelMetric("leaderboard", build.variant, metrics);
           }}
         />
       ) : null}
-      {loading || placementLoading ? (
+      {loading || status.placing ? (
         <VoxelLoadingHud
-          label={overlayLabel}
-          progress={overlayProgress}
+          label={status.label}
+          progress={status.progress}
           className="pointer-events-none absolute left-2.5 top-2.5 z-20"
         />
+      ) : null}
+      {status.error ? (
+        <div className="absolute inset-0 flex items-center justify-center text-xs text-muted">Build unavailable</div>
       ) : null}
       {actions ? (
         <div className="absolute right-2.5 top-2.5 z-20 flex items-center gap-1.5">

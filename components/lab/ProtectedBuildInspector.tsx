@@ -391,7 +391,6 @@ export function ProtectedBuildInspector({
                 loadingProgress={loadingProgress ?? undefined}
                 error={error ?? undefined}
                 metrics={viewerMetrics}
-                skipValidation
                 embedded
               />
             ) : (

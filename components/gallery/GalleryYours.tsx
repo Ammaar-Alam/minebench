@@ -21,6 +21,7 @@ import type { SavedGenerationPayload } from "@/lib/generations/service";
 import { isSavedGenerationRecovery } from "@/lib/generations/retry";
 import { formatBuildSetup } from "@/lib/arena/buildSetup";
 import { formatBuildDuration, formatBuildJsonSize } from "@/lib/buildMetrics";
+import type { RenderableVoxelBuild } from "@/lib/voxel/packedBlocks";
 
 const VoxelViewerCard = dynamic(
   () => import("@/components/voxel/VoxelViewerCard").then((module) => module.VoxelViewerCard),
@@ -233,7 +234,7 @@ export function SavedBuildDialog({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const viewerRef = useRef<VoxelViewerHandle>(null);
-  const [build, setBuild] = useState<unknown | null>(null);
+  const [build, setBuild] = useState<RenderableVoxelBuild | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -302,7 +303,6 @@ export function SavedBuildDialog({
             palette={generation.palette === "advanced" ? "advanced" : "simple"}
             isLoading={loading}
             error={error ?? undefined}
-            skipValidation
             enableBuildExport={Boolean(build)}
             exportLabel={generation.model.label}
             exportPrompt={generation.prompt}

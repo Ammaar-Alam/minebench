@@ -937,11 +937,9 @@ export function LocalLab({ allowLargeWorlds = false }: { allowLargeWorlds?: bool
             }
             gridSize={gridSize}
             palette={palette}
-            autoRotate
             isLoading={rendered.kind === "loading"}
             loadingMessage={loadingMessage}
             loadingProgress={rendered.kind === "loading" ? rendered.progress ?? undefined : undefined}
-            skipValidation={rendered.kind === "loading"}
             viewerRef={previewViewerRef}
             explorer={rendered.kind === "ready" ? {
               id: "current:imported",

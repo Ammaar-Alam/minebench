@@ -63,7 +63,6 @@ type BenchmarkModelOption = {
 type BenchmarkBuild = {
   buildId: string;
   checksum: string | null;
-  serverValidated: boolean;
   buildRef: ArenaBuildRef;
   previewRef: ArenaBuildRef;
   buildLoadHints: ArenaBuildLoadHints;
@@ -104,12 +103,10 @@ type SlotHydrationState = {
     totalBlocks: number | null;
   } | null;
   error: string | null;
-  serverValidated: boolean;
 };
 
 type CachedBuild = {
   build: RenderableVoxelBuild;
-  serverValidated: boolean;
   variant: ArenaBuildVariant;
 };
 
@@ -149,7 +146,6 @@ function createEmptySlotState(): SlotHydrationState {
     phase: "idle",
     progress: null,
     error: null,
-    serverValidated: false,
   };
 }
 
@@ -453,17 +449,14 @@ export function SandboxBenchmark() {
             totalBlocks: lane.metrics.blockCount,
           },
           error: null,
-          serverValidated: cached.serverValidated,
         };
         continue;
       }
 
       if (lane.voxelBuild) {
-        const serverValidated = Boolean(lane.serverValidated);
         if (lane.buildLoadHints.initialVariant === "full") {
           setCachedBuild(lane.buildRef, {
             build: lane.voxelBuild,
-            serverValidated,
             variant: "full",
           });
           nextState[slot] = {
@@ -475,7 +468,6 @@ export function SandboxBenchmark() {
               totalBlocks: lane.metrics.blockCount,
             },
             error: null,
-            serverValidated,
           };
           continue;
         }
@@ -491,7 +483,6 @@ export function SandboxBenchmark() {
             totalBlocks: toSlotProgressTotal(lane),
           },
           error: null,
-          serverValidated,
         };
         hydrateQueue.push({ slot, lane });
         continue;
@@ -506,7 +497,6 @@ export function SandboxBenchmark() {
           totalBlocks: toSlotProgressTotal(lane),
         },
         error: null,
-        serverValidated: false,
       };
       hydrateQueue.push({ slot, lane });
     }
@@ -523,7 +513,7 @@ export function SandboxBenchmark() {
           const payload = await fetchBuildVariant(lane.buildRef, {
             surface: "sandbox",
             signal: controller.signal,
-            onProgress: (progressiveBuild, progress, meta) => {
+            onProgress: (progressiveBuild, progress) => {
               if (hydrationRunIdRef.current !== runId) return;
               setSlotState((prev) => {
                 const current = prev[slot];
@@ -532,8 +522,7 @@ export function SandboxBenchmark() {
                 const sameProgress =
                   current.progress?.receivedBlocks === progress.receivedBlocks &&
                   current.progress?.totalBlocks === progress.totalBlocks;
-                const sameValidation = current.serverValidated === meta.serverValidated;
-                if (sameProgress && sameValidation && current.build === progressiveBuild) {
+                if (sameProgress && current.build === progressiveBuild) {
                   return prev;
                 }
 
@@ -552,7 +541,6 @@ export function SandboxBenchmark() {
                       totalBlocks: progress.totalBlocks,
                     },
                     error: null,
-                    serverValidated: current.serverValidated || meta.serverValidated,
                   },
                 };
               });
@@ -563,7 +551,6 @@ export function SandboxBenchmark() {
 
           setCachedBuild(lane.buildRef, {
             build: payload.voxelBuild,
-            serverValidated: payload.serverValidated,
             variant: payload.variant ?? lane.buildRef.variant,
           });
 
@@ -581,7 +568,6 @@ export function SandboxBenchmark() {
                   totalBlocks: lane.metrics.blockCount,
                 },
                 error: null,
-                serverValidated: current.serverValidated || payload.serverValidated,
               },
             };
           });
@@ -809,13 +795,11 @@ export function SandboxBenchmark() {
               )
             }
             voxelBuild={laneState.build}
-            skipValidation={laneState.serverValidated || Boolean(build?.serverValidated)}
             meshCacheKey={meshCacheKey}
             gridSize={gridSize}
             palette={palette}
             jsonBytes={build?.buildLoadHints.fullEstimatedBytes}
             animateIn
-            useFirstRenderReady
             isLoading={isHydrating}
             loadingMessage={loadingMessage}
             loadingProgress={isHydrating ? laneState.progress ?? undefined : undefined}

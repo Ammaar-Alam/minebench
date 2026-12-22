@@ -16,6 +16,7 @@ import { readBuildVariantPayload } from "@/lib/arena/clientBuildResponse";
 import type { GalleryCandidatePayload, GalleryExamplePayload } from "@/lib/gallery/service";
 import { formatBuildDuration, formatBuildJsonSize } from "@/lib/buildMetrics";
 import { galleryExplorerBuildId } from "@/lib/voxel/explorerBuildId";
+import type { RenderableVoxelBuild } from "@/lib/voxel/packedBlocks";
 
 type GallerySort = "top" | "new" | "official";
 
@@ -38,7 +39,7 @@ type GalleryDetailPayload = GalleryCandidatePayload & {
 };
 
 type ExampleViewerState = {
-  build: unknown | null;
+  build: RenderableVoxelBuild | null;
   loading: boolean;
   error: string | null;
 };
@@ -473,7 +474,6 @@ export function GalleryDetail({ candidate }: { candidate: GalleryDetailPayload }
         palette={example.palette}
         isLoading={loading}
         error={state?.error ?? undefined}
-        skipValidation
         viewerSize={isComparison ? "arena" : "default"}
         enableBuildExport={Boolean(build)}
         exportLabel={example.model.label}

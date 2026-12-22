@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
-import { MAX_GENERATION_PROMPT_CHARS } from "../../lib/ai/limits";
+import { MAX_BLOCKS_BY_GRID, MAX_GENERATION_PROMPT_CHARS } from "../../lib/ai/limits";
+import { getPalette } from "../../lib/blocks/palettes";
 import { isSavedGenerationRecovery } from "../../lib/generations/retry";
+import { validateVoxelBuild } from "../../lib/voxel/validate";
 
 const SOURCE_PATH = "components/sandbox/SandboxLive.tsx";
 const sourceText = readFileSync(SOURCE_PATH, "utf8");
@@ -223,8 +225,7 @@ assert.ok(
     !sourceText.includes("href={r.customBuildDownloadUrl}") &&
     sourceText.includes("submittedPrompt") &&
     sourceText.includes("promptText={r?.submittedPrompt ?? prompt}") &&
-    sourceText.includes("exportPrompt={resultPrompt}") &&
-    sourceText.includes("skipValidation={isDurableResult}"),
+    sourceText.includes("exportPrompt={resultPrompt}"),
   "durable exports should expand stored JSON and retain the submitted prompt snapshot",
 );
 assert.ok(
@@ -284,13 +285,13 @@ assert.ok(
   "every selected model should expose browser-persisted request fields while custom provider identity stays flat",
 );
 
-type RuntimeResult = { modelKey: string; status: string; voxelBuild: unknown; error?: string };
+type RuntimeResult = { modelKey: string; status: string; voxelBuild: unknown; sourceBuild?: unknown; error?: string };
 
 function createRuntime(fetchResponse: typeof fetch, signedIn = true) {
   const state = { results: new Map<string, RuntimeResult>(), running: false, error: null as string | null };
   const scope = {
     prompt: "A detailed skyline", gridSize: signedIn ? 8192 : 256, palette: "advanced", signedIn,
-    MAX_GENERATION_PROMPT_CHARS,
+    MAX_GENERATION_PROMPT_CHARS, MAX_BLOCKS_BY_GRID, getPalette, validateVoxelBuild,
     selectedModels: ["model-a", "model-b"].map((id) => ({ id, kind: "catalog", modelKey: id })),
     hostedGeminiAvailable: false, hostedGeminiEnabled: false, anonymousServerKeysEnabled: false,
     inputSignature: "runtime-test", providerKeys: {},
@@ -388,7 +389,7 @@ async function requestFailureChecks() {
   assert.equal(oversized.scope.prompt.length, MAX_GENERATION_PROMPT_CHARS + 115, "validation must retain the complete input");
 
   let reads = 0;
-  const partialBuild = { version: "1.0", blocks: [{ x: 0, y: 0, z: 0, type: "stone" }] };
+  const partialBuild = { version: "1.0", blocks: [], boxes: [{ x1: 0, y1: 0, z1: 0, x2: 0, y2: 1, z2: 0, type: "stone" }] };
   const partial = createRuntime(async () => ({
     ok: true,
     body: { getReader: () => ({ read: async () => {
@@ -400,7 +401,12 @@ async function requestFailureChecks() {
   }) as Response, false);
   await partial.run(true);
   assert.equal(partial.state.results.get("model-a")?.status, "success");
-  assert.deepEqual(structuredClone(partial.state.results.get("model-a")?.voxelBuild), partialBuild);
+  const partialResult = structuredClone(partial.state.results.get("model-a"));
+  assert.deepEqual(partialResult?.voxelBuild, {
+    version: "1.0",
+    blocks: [{ x: 0, y: 0, z: 0, type: "stone" }, { x: 0, y: 1, z: 0, type: "stone" }],
+  });
+  assert.deepEqual(partialResult?.sourceBuild, partialBuild);
   assert.equal(partial.state.results.get("model-b")?.status, "error");
   assert.equal(partial.state.results.get("model-b")?.error, "Connection lost");
 

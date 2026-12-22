@@ -285,7 +285,6 @@ const CLIENT_FULL_PREFETCH_MAX_IN_FLIGHT = IS_MOBILE_ENV
 
 type CachedHydratedBuild = {
   build: NonNullable<ArenaMatchup["a"]["build"]>;
-  serverValidated: boolean;
   variant: ArenaBuildVariant;
   buildLoadHints?: ArenaMatchup["a"]["buildLoadHints"];
 };
@@ -308,7 +307,6 @@ function withHydratedBuild(
   matchup: ArenaMatchup,
   side: "a" | "b",
   build: ArenaMatchup["a"]["build"],
-  serverValidated: boolean,
   hydratedVariant: ArenaBuildVariant,
   hydratedRef?: ArenaBuildRef,
   hydratedHints?: ArenaMatchup["a"]["buildLoadHints"],
@@ -334,7 +332,6 @@ function withHydratedBuild(
           checksum: nextChecksum,
         }
       : lane.previewRef,
-    serverValidated: lane.serverValidated || serverValidated,
     buildLoadHints: baseHints
       ? {
           ...baseHints,
@@ -1268,7 +1265,6 @@ export function Arena() {
 	          if (preferredRef) {
 	            cacheHydratedBuild(preferredRef, {
 	              build: lane.build,
-              serverValidated: Boolean(lane.serverValidated),
               variant: preferredRef.variant,
               buildLoadHints: lane.buildLoadHints,
             });
@@ -1284,7 +1280,6 @@ export function Arena() {
           hydrated,
           side,
           cached.build,
-          cached.serverValidated,
           cached.variant,
           ref,
           cached.buildLoadHints,
@@ -1371,7 +1366,6 @@ export function Arena() {
             prev.matchup,
             side,
             cached.build,
-            cached.serverValidated,
             cached.variant,
             ref,
             cached.buildLoadHints,
@@ -1492,7 +1486,6 @@ export function Arena() {
             prev.matchup,
             side,
             payload.voxelBuild,
-            payload.serverValidated,
             payload.variant,
             resolvedRef,
             payload.buildLoadHints,
@@ -1502,7 +1495,6 @@ export function Arena() {
       if (payload.voxelBuild) {
         cacheHydratedBuild(resolvedRef, {
           build: payload.voxelBuild,
-          serverValidated: payload.serverValidated,
           variant: resolvedRef.variant,
           buildLoadHints: payload.buildLoadHints,
         });
@@ -1654,7 +1646,6 @@ export function Arena() {
         }
         const entry: CachedHydratedBuild = {
           build: payload.voxelBuild,
-          serverValidated: payload.serverValidated,
           variant: resolvedRef.variant,
           buildLoadHints: payload.buildLoadHints,
         };
@@ -2577,7 +2568,6 @@ export function Arena() {
                     ? (promise) => consumeLanePremeshedPayload(matchup.id, "a", promise)
                     : undefined
                 }
-                skipValidation={Boolean(matchup?.a.serverValidated)}
                 onBuildReadyChange={(ready) => {
                   const id = matchup?.id;
                   if (!id) return;
@@ -2647,7 +2637,6 @@ export function Arena() {
                     ? (promise) => consumeLanePremeshedPayload(matchup.id, "b", promise)
                     : undefined
                 }
-                skipValidation={Boolean(matchup?.b.serverValidated)}
                 onBuildReadyChange={(ready) => {
                   const id = matchup?.id;
                   if (!id) return;

@@ -32,11 +32,7 @@ export type FetchBuildVariantOptions = {
   signal?: AbortSignal;
   // stored meshes carry no blocks
   blocksOnly?: boolean;
-  onProgress?: (
-    build: RenderableVoxelBuild,
-    progress: BuildStreamProgress,
-    meta: { serverValidated: boolean },
-  ) => void;
+  onProgress?: (build: RenderableVoxelBuild, progress: BuildStreamProgress) => void;
 };
 
 const storageRedirectBlocked = { snapshot: false, stream: false };
