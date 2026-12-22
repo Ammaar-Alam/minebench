@@ -286,7 +286,7 @@ function getUsableMeshFacts(
   opts?: CreateVoxelGroupAsyncOpts,
 ): VoxelMeshFacts | null {
   const facts = build.meshFacts;
-  if (!facts || opts?.worldRegion || opts?.compact) return null;
+  if (!facts || opts?.worldRegion) return null;
   return opts?.blockLimit == null || opts.blockLimit >= facts.blocks.count ? facts : null;
 }
 
@@ -413,6 +413,7 @@ export async function createVoxelMeshPayloadInWorker(
         type: "mesh-facts",
         facts,
         allowedBlockIds: palette.map((entry) => entry.id),
+        compact: opts?.compact,
       };
       worker.postMessage(request, [
         facts.blocks.positions.buffer,

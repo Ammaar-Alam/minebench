@@ -46,6 +46,7 @@ export type MeshWorkerRequest =
       type: "mesh-facts";
       facts: VoxelMeshFacts;
       allowedBlockIds: string[];
+      compact?: boolean;
     };
 
 export type MeshWorkerResponse =
@@ -614,10 +615,14 @@ export function* buildMeshPayloadSteps(
 function* buildMeshPayloadFromFactsSteps(
   facts: VoxelMeshFacts,
   allowedBlockIds: string[],
+  compact?: boolean,
 ): MeshSteps<VoxelMeshPayload> {
   const allowed = new Set(allowedBlockIds);
   if (facts.blocks.typeNames.some((type) => !allowed.has(type))) {
-    return yield* buildMeshPayloadSteps(facts.blocks, allowedBlockIds);
+    return yield* buildMeshPayloadSteps(facts.blocks, allowedBlockIds, undefined, undefined, compact);
+  }
+  if (compact) {
+    return buildCompactMeshPayload(facts.blocks, allowedBlockIds, { size: packedBlocksExtent(facts.blocks), facts });
   }
   return yield* meshSteps(facts.blocks, allowedBlockIds, undefined, facts);
 }
@@ -697,8 +702,9 @@ export function buildMeshPayload(
 export function buildMeshPayloadFromFacts(
   facts: VoxelMeshFacts,
   allowedBlockIds: string[],
+  compact?: boolean,
 ): VoxelMeshPayload {
-  return drainMeshSteps(buildMeshPayloadFromFactsSteps(facts, allowedBlockIds));
+  return drainMeshSteps(buildMeshPayloadFromFactsSteps(facts, allowedBlockIds, compact));
 }
 
 function collectTransferables(payload: VoxelMeshPayload): Transferable[] {
@@ -743,7 +749,7 @@ if ("WorkerGlobalScope" in globalThis) {
 
     try {
       const steps = message.type === "mesh-facts"
-        ? buildMeshPayloadFromFactsSteps(message.facts, message.allowedBlockIds)
+        ? buildMeshPayloadFromFactsSteps(message.facts, message.allowedBlockIds, message.compact)
         : buildMeshPayloadSteps(
             message.blocks,
             message.allowedBlockIds,

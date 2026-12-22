@@ -118,6 +118,10 @@ function testGoldenFixtureParity() {
   ]);
   const payload = buildMeshPayload(packed, allowed);
   assert.deepEqual(buildMeshPayloadFromFacts(createVoxelMeshFacts(packed), allowed), payload);
+  assert.deepEqual(
+    buildMeshPayloadFromFacts(createVoxelMeshFacts(packed), allowed, true),
+    buildMeshPayload(packed, allowed, undefined, undefined, true),
+  );
 
   // frozen from the preoptimization mesher so byte changes require deliberate review
   // atlas rebuilds may change only the packed uv bytes

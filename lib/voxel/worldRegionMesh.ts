@@ -8,7 +8,7 @@ import {
   type Direction,
   type SpatialBlockLookup,
 } from "@/lib/voxel/ambientOcclusion";
-import type { SerializedBuildBounds, VoxelMeshPayload, WorldQuadPayload } from "@/lib/voxel/meshTypes";
+import type { SerializedBuildBounds, VoxelMeshFacts, VoxelMeshPayload, WorldQuadPayload } from "@/lib/voxel/meshTypes";
 import type { PackedVoxelBlocks } from "@/lib/voxel/packedBlocks";
 import { isVoxelOccluder } from "@/lib/voxel/renderVisibility";
 import type { VoxelPoint } from "@/lib/voxel/types";
@@ -32,6 +32,8 @@ import {
 export type WorldRegionMeshOptions = {
   size: VoxelPoint;
   halo?: PackedVoxelBlocks;
+  // visible faces and shading worked out ahead, for these same blocks
+  facts?: VoxelMeshFacts;
 };
 
 type Axis = "x" | "y" | "z";
@@ -42,7 +44,7 @@ type PreparedWorldRegionMesh = {
   allowed: Set<string>;
   materialOccluding: Uint8Array;
   paletteTypeIds: Uint16Array;
-  table: SpatialBlockLookup;
+  table: SpatialBlockLookup | null;
   visibleFaceMasks: Uint8Array;
   filteredBlockCount: number;
   anchor: [number, number, number];
@@ -59,10 +61,6 @@ type FacePlane = {
   packedAoByte: number;
   flipDiagonal: 0 | 1;
   cells: number[];
-  minU: number;
-  minV: number;
-  maxU: number;
-  maxV: number;
 };
 
 type CoordIndex = 0 | 1 | 2;
@@ -360,45 +358,38 @@ function faceKey(
   return ((typeId * DIRS.length + directionIndex) * (WORLD_QUAD_FIELD_MAX + 1) + plane) * 256 + packedAoByte;
 }
 
+// the mask covers the largest plane and is left empty for the next one
 function appendMergedPlane(
   buckets: WorldQuadBuckets,
   plane: FacePlane,
   size: VoxelPoint,
+  mask: Uint8Array,
 ) {
-  const { width } = faceDimensions(plane.direction.face, size, plane.bucket);
-  const maskWidth = plane.maxU - plane.minU + 1;
-  const maskHeight = plane.maxV - plane.minV + 1;
-  const mask = new Uint8Array(maskWidth * maskHeight);
-  for (const cell of plane.cells) {
+  const { width, height } = faceDimensions(plane.direction.face, size, plane.bucket);
+  const cells = Uint32Array.from(plane.cells).sort();
+  for (const cell of cells) mask[cell] = 1;
+
+  for (const cell of cells) {
+    if (mask[cell] === 0) continue;
     const u = cell % width;
-    const v = Math.floor(cell / width);
-    mask[(v - plane.minV) * maskWidth + u - plane.minU] = 1;
-  }
+    const v = (cell - u) / width;
 
-  for (let v = 0; v < maskHeight; v += 1) {
-    const sourceV = v + plane.minV;
-    for (let u = 0; u < maskWidth; u += 1) {
-      const sourceU = u + plane.minU;
-      const idx = v * maskWidth + u;
-      if (mask[idx] === 0) continue;
+    let rectWidth = 1;
+    while (u + rectWidth < width && mask[cell + rectWidth] === 1) rectWidth += 1;
 
-      let rectWidth = 1;
-      while (u + rectWidth < maskWidth && mask[v * maskWidth + u + rectWidth] === 1) rectWidth += 1;
-
-      let rectHeight = 1;
-      outer: while (v + rectHeight < maskHeight) {
-        for (let x = 0; x < rectWidth; x += 1) {
-          if (mask[(v + rectHeight) * maskWidth + u + x] === 0) break outer;
-        }
-        rectHeight += 1;
+    let rectHeight = 1;
+    outer: while (v + rectHeight < height) {
+      for (let x = 0; x < rectWidth; x += 1) {
+        if (mask[cell + rectHeight * width + x] === 0) break outer;
       }
-
-      for (let dy = 0; dy < rectHeight; dy += 1) {
-        mask.fill(0, (v + dy) * maskWidth + u, (v + dy) * maskWidth + u + rectWidth);
-      }
-
-      appendFaceRect(buckets, plane, sourceU, sourceV, rectWidth, rectHeight);
+      rectHeight += 1;
     }
+
+    for (let dy = 0; dy < rectHeight; dy += 1) {
+      mask.fill(0, cell + dy * width, cell + dy * width + rectWidth);
+    }
+
+    appendFaceRect(buckets, plane, u, v, rectWidth, rectHeight);
   }
 }
 
@@ -419,8 +410,10 @@ function prepareWorldRegionMesh(
     materialOccluding[typeId] = isVoxelOccluder(allowedBlockIds[typeId]!) ? 1 : 0;
   }
 
-  const table = createWorldRegionBlockTable(opts.size, materialOccluding, blocks.count + (opts.halo?.count ?? 0), paletteTypeIds, haloPaletteTypeIds);
-  const visibleFaceMasks = new Uint8Array(blocks.count);
+  const table = opts.facts
+    ? null
+    : createWorldRegionBlockTable(opts.size, materialOccluding, blocks.count + (opts.halo?.count ?? 0), paletteTypeIds, haloPaletteTypeIds);
+  const visibleFaceMasks = opts.facts?.visibilityMasks ?? new Uint8Array(blocks.count);
   let filteredBlockCount = 0;
   let minX = Infinity;
   let minY = Infinity;
@@ -429,7 +422,7 @@ function prepareWorldRegionMesh(
   let maxY = -Infinity;
   let maxZ = -Infinity;
 
-  if (opts.halo && haloPaletteTypeIds) {
+  if (table && opts.halo && haloPaletteTypeIds) {
     for (let index = 0; index < opts.halo.count; index += 1) {
       const typeId = haloPaletteTypeIds[opts.halo.typeIds[index]!] ?? INVALID_TYPE;
       if (typeId === INVALID_TYPE) continue;
@@ -448,7 +441,7 @@ function prepareWorldRegionMesh(
     const y = blocks.positions[index * 3 + 1]!;
     const z = blocks.positions[index * 3 + 2]!;
     assertTargetCoord(opts.size, x, y, z);
-    table.set(tableCoordinate(x), tableCoordinate(y), tableCoordinate(z), typeId);
+    table?.set(tableCoordinate(x), tableCoordinate(y), tableCoordinate(z), typeId);
     minX = Math.min(minX, x);
     minY = Math.min(minY, y);
     minZ = Math.min(minZ, z);
@@ -463,9 +456,10 @@ function prepareWorldRegionMesh(
     const x = blocks.positions[index * 3]!;
     const y = blocks.positions[index * 3 + 1]!;
     const z = blocks.positions[index * 3 + 2]!;
-    const visibleFaceMask = computeVisibleFaceMask(tableCoordinate(x), tableCoordinate(y), tableCoordinate(z), typeId, table, materialOccluding);
-    if (visibleFaceMask === 0) continue;
-    visibleFaceMasks[index] = visibleFaceMask;
+    if (table) {
+      visibleFaceMasks[index] = computeVisibleFaceMask(tableCoordinate(x), tableCoordinate(y), tableCoordinate(z), typeId, table, materialOccluding);
+    }
+    if (visibleFaceMasks[index] === 0) continue;
     filteredBlockCount += 1;
   }
 
@@ -500,6 +494,8 @@ export function buildWorldRegionGreedyMeshPayload(
   const planes = new Map<number, FacePlane>();
   const { blocks: packed, paletteTypeIds } = prepared;
   const typeMetadata = buildTypeMetadata(packed.typeNames, prepared.allowed, opts.size);
+  const storedShading = opts.facts?.ambientOcclusion;
+  let shadedFaces = 0;
 
   for (let index = 0; index < packed.count; index += 1) {
     const visibleFaceMask = prepared.visibleFaceMasks[index]!;
@@ -517,15 +513,18 @@ export function buildWorldRegionGreedyMeshPayload(
       if ((visibleFaceMask & (1 << face.directionIndex)) === 0) continue;
       const direction = face.direction;
       const atlasWord = face.atlasWord;
+      const shaded = face.bucket !== "emissive" && face.bucket !== "water";
+      // facts hold a byte for every shaded face, even one without a texture
+      const storedAoByte = shaded ? storedShading?.[shadedFaces++] : undefined;
       if (atlasWord === null) continue;
-      const packedAoByte = face.bucket === "emissive" || face.bucket === "water"
+      const packedAoByte = !shaded
         ? 255
-        : computePackedFaceAO(
+        : storedAoByte ?? computePackedFaceAO(
             direction,
             tableCoordinate(x),
             tableCoordinate(y),
             tableCoordinate(z),
-            prepared.table,
+            prepared.table!,
             prepared.materialOccluding,
           );
       const flipDiagonal = worldQuadFlipDiagonal(face.tintIndex, packedAoByte);
@@ -546,10 +545,6 @@ export function buildWorldRegionGreedyMeshPayload(
             packedAoByte,
             flipDiagonal,
             cells: [],
-            minU: u,
-            minV: v,
-            maxU: u,
-            maxV: v,
           },
           u,
           v,
@@ -570,22 +565,19 @@ export function buildWorldRegionGreedyMeshPayload(
           packedAoByte,
           flipDiagonal,
           cells: [],
-          minU: u,
-          minV: v,
-          maxU: u,
-          maxV: v,
         };
         planes.set(key, facePlaneEntry);
       }
       facePlaneEntry.cells.push(v * face.dimensionWidth + u);
-      facePlaneEntry.minU = Math.min(facePlaneEntry.minU, u);
-      facePlaneEntry.minV = Math.min(facePlaneEntry.minV, v);
-      facePlaneEntry.maxU = Math.max(facePlaneEntry.maxU, u);
-      facePlaneEntry.maxV = Math.max(facePlaneEntry.maxV, v);
     }
   }
 
-  for (const plane of planes.values()) appendMergedPlane(buckets, plane, opts.size);
+  if (storedShading && shadedFaces !== storedShading.length) {
+    throw new Error("Mesh facts shading does not match the visible faces");
+  }
+  const { x: sizeX, y: sizeY, z: sizeZ } = opts.size;
+  const mask = new Uint8Array(Math.max(sizeX * sizeY, sizeX * sizeZ, sizeY * sizeZ));
+  for (const plane of planes.values()) appendMergedPlane(buckets, plane, opts.size, mask);
 
   const worldQuads: WorldQuadPayload = {
     anchor: prepared.anchor,
