@@ -35,6 +35,8 @@ export type WorldRegionMeshOptions = {
   halo?: PackedVoxelBlocks;
   // visible faces and shading worked out ahead, for these same blocks
   facts?: VoxelMeshFacts;
+  // draws water, glass and leaves as if hidden blocks were already removed, for whole builds only
+  hiddenBlockWalls?: boolean;
 };
 
 type Axis = "x" | "y" | "z";
@@ -396,6 +398,23 @@ function appendMergedPlane(
   }
 }
 
+function hiddenNeighborMask(
+  x: number,
+  y: number,
+  z: number,
+  typeId: number,
+  table: SpatialBlockLookup,
+  materialOccluding: Uint8Array,
+): number {
+  let mask = 0;
+  for (let index = 0; index < DIRS.length; index += 1) {
+    const { dx, dy, dz } = DIRS[index]!;
+    if (table.get(x + dx, y + dy, z + dz) !== typeId) continue;
+    if (computeVisibleFaceMask(x + dx, y + dy, z + dz, typeId, table, materialOccluding) === 0) mask |= 1 << index;
+  }
+  return mask;
+}
+
 function prepareWorldRegionMesh(
   blocks: PackedVoxelBlocks,
   allowedBlockIds: string[],
@@ -463,6 +482,9 @@ function prepareWorldRegionMesh(
       visibleFaceMasks[index] = computeVisibleFaceMask(tableCoordinate(x), tableCoordinate(y), tableCoordinate(z), typeId, table, materialOccluding);
     }
     if (visibleFaceMasks[index] === 0) continue;
+    if (table && opts.hiddenBlockWalls && !materialOccluding[typeId]) {
+      visibleFaceMasks[index] |= hiddenNeighborMask(tableCoordinate(x), tableCoordinate(y), tableCoordinate(z), typeId, table, materialOccluding);
+    }
     filteredBlockCount += 1;
   }
 

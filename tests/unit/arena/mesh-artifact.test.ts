@@ -45,7 +45,7 @@ function meshOf(blocks: VoxelBlock[]) {
       faces += (quads![offset + 1]! & 1023) * ((quads![offset + 1]! >>> 10) & 1023);
     }
   }
-  return { faces, blockCount: payload.filteredBlockCount, hintCount: prepared.hints.fullBlockCount };
+  return { faces, blockCount: payload.filteredBlockCount, hintCount: prepared.hints.fullBlockCount, water: payload.worldQuads!.water };
 }
 
 const solid = meshOf(cube(8, () => true));
@@ -56,6 +56,15 @@ assert.equal(solid.blockCount, solid.hintCount, "clients compare the mesh count 
 const inRoom = (value: number) => value >= 3 && value <= 4;
 const hollow = meshOf(cube(8, (x, y, z) => !(inRoom(x) && inRoom(y) && inRoom(z))));
 assert.equal(hollow.faces, 6 * 64 + 6 * 4, "the walls of a sealed room must be kept");
+
+const water = (keep: Parameters<typeof cube>[1]) => cube(6, keep).map((block) => ({ ...block, type: "water" }));
+const inPool = (value: number) => value >= 1 && value <= 4;
+const poolShell = packVoxelBlocks(water((x, y, z) => !(inPool(x) && inPool(y) && inPool(z))));
+assert.deepEqual(
+  meshOf(water(() => true)).water,
+  buildCompactMeshPayload(poolShell, getPalette("simple").map((block) => block.id), { size: { x: 64, y: 64, z: 64 } }).worldQuads!.water,
+  "deep water must look the way it does when drawn from blocks",
+);
 
 const types = ["stone", "dirt", "glass", "water", "oak_leaves", "glowstone", "oak_planks"];
 const mixed = cube(24, (x, y, z) => (x * 7 + y * 13 + z * 29) % 5 !== 0 || y < 4)
