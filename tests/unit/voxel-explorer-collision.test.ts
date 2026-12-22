@@ -389,6 +389,28 @@ async function main() {
   }));
   assert.ok(peakReads <= 2, `collision reads must stay bounded, saw ${peakReads}`);
 
+  const wideWorld = await createExplorerCollisionWorld(worldBuild({
+    manifest: {
+      ...streamingManifest,
+      bounds: { origin: { x: 0, y: 0, z: 0 }, size: { x: 1024, y: 64, z: 64 } },
+      exactBlockCount: 32,
+      regions: Array.from({ length: 16 }, (_, index) => ({
+        kind: "mixed", key: `strip-${index}`, origin: { x: index * 64, y: 0, z: 0 },
+        size: { x: 64, y: 64, z: 64 }, blockCount: 2, format: "mbv4", coordinateSpace: "local",
+        data: localBlobPart(`strip-${index}`, mixedBytes.byteLength),
+      })),
+    },
+    resolvePart: async () => {
+      peakReads = Math.max(peakReads, ++activeReads);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      activeReads -= 1;
+      return mixedBytes;
+    },
+  }));
+  peakReads = 0;
+  await wideWorld.updateActiveCamera?.({ x: 384, y: 2, z: 0 });
+  assert.ok(peakReads > 1 && peakReads <= 8, `nearby collision must load together, saw ${peakReads}`);
+
   for (const type of [null, "stone", "water", "lava"] as const) {
     const bytes = encodeBinaryVoxelBuild([type
       ? { x: 0, y: 12, z: 0, type }

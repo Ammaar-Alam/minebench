@@ -19,6 +19,7 @@ import { createWorldMeshBatches, packWorldMeshBatch } from "@/lib/voxel/worldMes
 import { decodeWorldMeshPayload, isWorldMeshVersionSupported } from "@/lib/voxel/worldMesh";
 import { WORLD_QUAD_TINT_GRASS, WORLD_QUAD_TINT_LEAVES, WORLD_QUAD_TINT_WATER, WORLD_QUAD_TINTS } from "@/lib/voxel/worldQuadData";
 import {
+  forEachConcurrent,
   parseVoxelWorldManifest,
   parseVoxelWorldRegionPage,
   readVoxelWorldPartBytes,
@@ -348,21 +349,6 @@ function buildUniformGroup(
     group.add(mesh);
   }
   return group.children.length > 0 ? group : null;
-}
-
-// keeps every slot busy instead of waiting for the slowest part of each wave
-async function forEachConcurrent<T>(
-  items: readonly T[],
-  limit: number,
-  run: (item: T, index: number) => Promise<void>,
-): Promise<void> {
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const index = next++;
-      await run(items[index]!, index);
-    }
-  }));
 }
 
 function parseJsonBytes(bytes: Uint8Array, label: string): unknown {
