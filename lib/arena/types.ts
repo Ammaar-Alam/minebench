@@ -101,7 +101,6 @@ export type ArenaMatchup = {
     palette: "simple" | "advanced";
     buildRef?: ArenaBuildRef;
     previewRef?: ArenaBuildRef;
-    serverValidated?: boolean;
     buildLoadHints?: ArenaBuildLoadHints;
   };
   b: {
@@ -111,7 +110,6 @@ export type ArenaMatchup = {
     palette: "simple" | "advanced";
     buildRef?: ArenaBuildRef;
     previewRef?: ArenaBuildRef;
-    serverValidated?: boolean;
     buildLoadHints?: ArenaBuildLoadHints;
   };
 };

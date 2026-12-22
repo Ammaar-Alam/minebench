@@ -1159,6 +1159,7 @@ export function ModelDetail({ data }: { data: ModelDetailStats }) {
             })
             .catch(() => {
               // Keep the preview visible if the full artifact is still warming.
+              if (activeRequestRef.current === requestId) setActiveStreamingBuild(null);
             });
         }, FULL_BUILD_IDLE_MS);
       })().catch((error: unknown) => {

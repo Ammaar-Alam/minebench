@@ -498,19 +498,6 @@ function getLaneHydratedVariant(lane: ArenaMatchup["a"] | ArenaMatchup["b"]): Ar
   return "full";
 }
 
-function getLaneMeshCacheKey(lane: ArenaMatchup["a"] | ArenaMatchup["b"]): string | null {
-  if (!lane.build) return null;
-  const variant = getLaneHydratedVariant(lane);
-  const ref = variant === "preview" ? lane.previewRef ?? lane.buildRef : lane.buildRef ?? lane.previewRef;
-  const checksum = ref?.checksum ?? lane.buildRef?.checksum ?? lane.previewRef?.checksum ?? null;
-  if (!ref?.buildId || !checksum) return null;
-  // a partial build would otherwise write a cache entry per streamed rebuild
-  const expected = lane.buildLoadHints?.fullBlockCount ?? 0;
-  const count = voxelBuildBlockCount(lane.build);
-  if (variant === "full" && expected > 0 && count < expected) return null;
-  return `${ref.buildId}:${variant}:${checksum}:${count}`;
-}
-
 function estimateCachedHydratedBuildBytes(entry: CachedHydratedBuild): number {
   if (entry.variant === "preview") {
     return Math.max(1, voxelBuildBlockCount(entry.build) * 34);
@@ -2557,7 +2544,6 @@ export function Arena() {
                 gridSize={isGridSize(matchup?.a.gridSize) ? matchup.a.gridSize : 256}
                 palette={matchup?.a.palette === "advanced" ? "advanced" : "simple"}
                 expectedBlockCount={matchup ? getExpectedBlocksForLane(matchup.a) : undefined}
-                meshCacheKey={matchup ? getLaneMeshCacheKey(matchup.a) : null}
                 getPremeshedPayloadPromise={
                   matchup
                     ? () => getLanePremeshedPayloadPromise(matchup.id, "a", matchup.a)
@@ -2626,7 +2612,6 @@ export function Arena() {
                 gridSize={isGridSize(matchup?.b.gridSize) ? matchup.b.gridSize : 256}
                 palette={matchup?.b.palette === "advanced" ? "advanced" : "simple"}
                 expectedBlockCount={matchup ? getExpectedBlocksForLane(matchup.b) : undefined}
-                meshCacheKey={matchup ? getLaneMeshCacheKey(matchup.b) : null}
                 getPremeshedPayloadPromise={
                   matchup
                     ? () => getLanePremeshedPayloadPromise(matchup.id, "b", matchup.b)

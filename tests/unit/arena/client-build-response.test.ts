@@ -158,7 +158,6 @@ async function main() {
   assert.equal(decoded.buildId, "test-build");
   assert.equal(decoded.variant, "full");
   assert.equal(decoded.checksum, "test-checksum");
-  assert.equal(decoded.serverValidated, true);
   assert.equal(decoded.voxelBuild.packed?.count, 2);
   assert.deepEqual(
     decoded.voxelBuild.packed?.positions.slice(0, 6),
@@ -183,7 +182,6 @@ async function main() {
       ),
     ]),
   );
-  assert.equal(repeatedHello.serverValidated, true);
   assert.equal(repeatedHello.checksum, "test-checksum");
 
   const gzippedStream = new Uint8Array(gzipSync(Buffer.from(ndjson(...events))));
@@ -447,7 +445,6 @@ async function main() {
   );
   assert.equal(payloadFromMeshFacts.servedFormat, "mesh-facts");
   assert.equal(payloadFromMeshFacts.payload.buildId, "blind-token");
-  assert.equal(payloadFromMeshFacts.payload.serverValidated, true);
   assert.equal(payloadFromMeshFacts.payload.voxelBuild.packed?.count, 3);
   assert.ok(payloadFromMeshFacts.payload.voxelBuild.meshFacts);
   assert.deepEqual(meshFactsStages, [
@@ -474,7 +471,6 @@ async function main() {
   );
   assert.equal(payloadFromMesh.servedFormat, "mesh");
   assert.equal(payloadFromMesh.payload.buildId, "blind-token");
-  assert.equal(payloadFromMesh.payload.serverValidated, true);
   assert.equal(voxelBuildBlockCount(payloadFromMesh.payload.voxelBuild), 3);
   assert.deepEqual(payloadFromMesh.payload.voxelBuild.mesh?.bounds, meshPayload.bounds);
   assert.throws(() => toObjectBackedVoxelBuild(payloadFromMesh.payload.voxelBuild), /without its blocks/);
