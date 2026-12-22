@@ -421,7 +421,7 @@ async function createVoxelWorldCollisionWorld(
       if (!wantedMixedKeys.has(key)) loadedMixedRegions.delete(key);
     }
     let lastYield = performance.now();
-    // unloaded regions block movement, so a falling player must not outrun them
+    // unloaded regions are solid so stay ahead of a falling player
     await forEachConcurrent(wantedMixed, rawY == null ? 1 : WORLD_COLLISION_LOAD_CONCURRENCY, async (region) => {
       throwIfAborted(opts?.signal);
       await loadMixedRegion(region);
