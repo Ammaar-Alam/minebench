@@ -15,7 +15,6 @@ import {
 } from "@/components/voxel/explorer/sky";
 import type { VoxelGroup } from "@/lib/voxel/meshTypes";
 import { renderWorldQuadDepth } from "@/lib/voxel/worldQuadGeometry";
-import { isVoxelWorldScene } from "@/lib/voxel/worldScene";
 
 const BLOOM_RENDER_SCALE = 0.25;
 const EMISSIVE_LAYER = 1;
@@ -548,7 +547,7 @@ export function createExplorerAtmosphere(
     const clearAlpha = renderer.getClearAlpha();
     try {
       scene.background = null;
-      scene.fog = fogActive && isVoxelWorldScene(voxelGroup) ? worldBloomFog : null;
+      scene.fog = fogActive && worldSize ? worldBloomFog : null;
       atmosphere.root.visible = false;
       renderer.setClearColor(0x000000, 0);
       renderer.setRenderTarget(bloomTarget);

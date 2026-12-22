@@ -76,7 +76,7 @@ export function useExplorerBuild(buildId: string, initialBuild?: VoxelExplorerBu
     const controller = new AbortController();
     setBuild(null);
     const load = openedBuild && loadBlocks
-      ? loadBlocks().then((voxelBuild) => ({ ...openedBuild, voxelBuild }))
+      ? loadBlocks(controller.signal).then((voxelBuild) => ({ ...openedBuild, voxelBuild }))
       : fetchExplorerBuild(buildId, controller.signal);
     void load.then(
       (loaded) => {

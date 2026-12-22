@@ -97,7 +97,13 @@ function ExplorerScene({
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 1_000);
-    const renderer = createViewerRenderer({ antialias: true });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = createViewerRenderer({ antialias: true });
+    } catch (rendererError) {
+      setError(rendererError instanceof Error ? rendererError.message : "Couldn't open the explorer");
+      return;
+    }
     mount.appendChild(renderer.domElement);
     const atmosphere = createExplorerAtmosphere(
       scene,
@@ -410,7 +416,7 @@ function ExplorerPage({
           <p>{error ?? "Loading"}</p>
           {error ? (
             <div className="flex gap-2">
-              {initialBuild ? (
+              {initialBuild && initialBuild.id !== buildId ? (
                 <button
                   type="button"
                   className="rounded bg-slate-900 px-4 py-2 text-xs text-white"

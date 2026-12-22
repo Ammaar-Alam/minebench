@@ -61,7 +61,7 @@ export function isAbortError(err: unknown): boolean {
 export function makeTimeoutSignal(
   parentSignal: AbortSignal | undefined,
   timeoutMs: number,
-): { signal: AbortSignal; cleanup: () => void } {
+): { signal: AbortSignal; restart: () => void; cleanup: () => void } {
   const controller = new AbortController();
   const abortFromParent = () => controller.abort();
   if (parentSignal) {
@@ -72,15 +72,20 @@ export function makeTimeoutSignal(
     }
   }
 
-  const timer =
-    Number.isFinite(timeoutMs) && timeoutMs > 0
-      ? setTimeout(() => controller.abort(), timeoutMs)
-      : null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const restart = () => {
+    clearTimeout(timer);
+    if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+      timer = setTimeout(() => controller.abort(), timeoutMs);
+    }
+  };
+  restart();
 
   return {
     signal: controller.signal,
+    restart,
     cleanup: () => {
-      if (timer != null) clearTimeout(timer);
+      clearTimeout(timer);
       if (parentSignal) parentSignal.removeEventListener("abort", abortFromParent);
     },
   };
@@ -163,8 +168,12 @@ function traceDelivery(
   return {
     trace,
     report,
-    async readPayload(response: Response, requestedFormat: DeliveryMetric["requestedFormat"]) {
-      const { payload, ...result } = await readBuildVariantPayload(response, {
+    async readPayload(
+      response: Response,
+      requestedFormat: DeliveryMetric["requestedFormat"],
+      body = response,
+    ) {
+      const { payload, ...result } = await readBuildVariantPayload(body, {
         fallbackIdentity: ref,
         onStage({ stage }) {
           trace.mark(stage);
@@ -173,8 +182,8 @@ function traceDelivery(
       });
       report({ response, requestedFormat, ...result }, payload);
       if (payload.voxelBuild.mesh) {
-        payload.voxelBuild.loadBlocks = async () =>
-          (await fetchBuildVariant(ref, { surface: opts.surface, blocksOnly: true })).voxelBuild;
+        payload.voxelBuild.loadBlocks = async (signal) =>
+          (await fetchBuildVariant(ref, { surface: opts.surface, blocksOnly: true, signal })).voxelBuild;
       }
       return payload;
     },
@@ -195,9 +204,23 @@ async function fetchSnapshot(
     if (!redirect) url.searchParams.set("redirect", "0");
     const timed = makeTimeoutSignal(opts.signal, timeoutMs);
     try {
-      const res = await requestBuild(url, timed.signal);
+      const res = await requestBuild(url, timed.signal).catch((err: unknown) => {
+        if (redirect && !(err instanceof BuildResponseError) && !isAbortError(err)) {
+          markStorageRedirectBlocked("snapshot");
+        }
+        throw err;
+      });
       delivery.trace.mark("headers_received");
-      return await delivery.readPayload(res, format);
+      // slow downloads may finish, only stalled ones time out
+      const body = res.body?.pipeThrough(
+        new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+          transform(chunk, controller) {
+            timed.restart();
+            controller.enqueue(chunk);
+          },
+        }),
+      );
+      return await delivery.readPayload(res, format, new Response(body));
     } finally {
       timed.cleanup();
     }
@@ -208,9 +231,10 @@ async function fetchSnapshot(
     try {
       return await request(true);
     } catch (err: unknown) {
-      if (isAbortError(err)) throw err;
-      if (!(err instanceof BuildResponseError)) markStorageRedirectBlocked("snapshot");
-      else if (!RETRY_WITHOUT_REDIRECT_STATUSES.includes(err.status)) throw err;
+      const retry = err instanceof BuildResponseError
+        ? RETRY_WITHOUT_REDIRECT_STATUSES.includes(err.status)
+        : storageRedirectBlocked.snapshot && !isAbortError(err);
+      if (!retry) throw err;
       return await request(false);
     }
   } finally {

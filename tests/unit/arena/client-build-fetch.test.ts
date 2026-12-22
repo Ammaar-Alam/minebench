@@ -25,7 +25,7 @@ const meshBody = () =>
   new Response(
     new Uint8Array(
       encodeMeshArtifact(
-        buildMeshPayload(packed, getPalette("simple").map((block) => block.id), undefined, undefined, true),
+        buildMeshPayload(packed, getPalette("simple").map((block) => block.id), undefined, true),
       ),
     ),
   );
@@ -97,6 +97,31 @@ async function main() {
     });
     await assert.rejects(fetchBuildVariant(full, { signal: controller.signal }), { name: "AbortError" });
     assert.equal(requests.length, 1, "Leaving the page must stop the remaining attempts");
+
+    const trickled = async () => {
+      const bytes = new Uint8Array(await meshBody().arrayBuffer());
+      const step = Math.ceil(bytes.length / 6);
+      let sent = 0;
+      return new Response(new ReadableStream({
+        async pull(controller) {
+          await new Promise((resolve) => setTimeout(resolve, 15));
+          controller.enqueue(bytes.slice(sent, (sent += step)));
+          if (sent >= bytes.length) controller.close();
+        },
+      }));
+    };
+    answer(trickled);
+    assert.ok((await fetchBuildVariant(full)).voxelBuild.mesh, "A slow download must be left to finish");
+
+    const dropped = () => new Response(new ReadableStream({ pull: (controller) => controller.error(new TypeError("network error")) }));
+    answer(dropped, blocksBody, meshBody);
+    await fetchBuildVariant(full);
+    await fetchBuildVariant(full);
+    assert.deepEqual(
+      requests,
+      ["?format=mbq3", "/stream", "?format=mbq3"],
+      "A dropped download must not count as a blocked storage host",
+    );
 
     const blocked = () => {
       throw new TypeError("Failed to fetch");

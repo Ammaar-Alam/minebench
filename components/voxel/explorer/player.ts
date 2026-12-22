@@ -122,15 +122,11 @@ export function createExplorerPlayer(
 
   const spawn = async (world: ExplorerCollisionWorld) => {
     collisionWorld = world;
-    if (!world.updateActiveCamera) {
-      camera.position.set(0, world.height + 8, 0);
-      camera.lookAt(0, Math.max(0, world.height - 4), -12);
-      return;
-    }
     const { x, y, z } = world.spawnPosition;
     camera.position.set(x, y, z);
-    camera.lookAt(x, Math.max(0, y - 4), z - 12);
-    await world.updateActiveCamera(camera.position);
+    // ordinary builds start above the build, so look down at it
+    camera.lookAt(x, Math.max(0, y - (world.updateActiveCamera ? 4 : 12)), z - 12);
+    await world.updateActiveCamera?.(camera.position);
   };
   const streamWorld = () => {
     if (isNoclip || streaming || !collisionWorld?.updateActiveCamera) return;

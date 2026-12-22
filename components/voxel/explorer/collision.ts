@@ -74,7 +74,6 @@ export function setExplorerMoveDirection(
 }
 
 export type ExplorerCollisionWorld = {
-  height: number;
   spawnPosition: ExplorerPosition;
   collides: (position: ExplorerPosition) => boolean;
   isInWater: (position: ExplorerPosition) => boolean;
@@ -485,7 +484,6 @@ async function createVoxelWorldCollisionWorld(
   });
 
   return {
-    height: transform.height,
     spawnPosition,
     collides(position) {
       const feetY = position.y - EXPLORER_EYE_HEIGHT;
@@ -609,7 +607,7 @@ export async function createExplorerCollisionWorld(
     const type = packed ? packed.typeNames[packed.typeIds[i]] : block!.type;
     if (type === WATER_BLOCK_ID && water) {
       setBit(getChunk(water, chunkKey(x, y, z)), cellBit(x, y, z));
-    } else if (type !== "lava") {
+    } else if (materialIsSolid(type)) {
       setBit(getChunk(solids, chunkKey(x, y, z)), cellBit(x, y, z));
     }
 
@@ -658,26 +656,8 @@ export async function createExplorerCollisionWorld(
     return false;
   };
 
-  const topAtCenterColumn = () => {
-    const x = Math.floor(-worldMinX);
-    const z = Math.floor(-worldMinZ);
-    if (x < 0 || x >= width || z < 0 || z >= depth) return null;
-    for (let y = height - 1; y >= 0; y -= 1) {
-      const key = chunkKey(x, y, z);
-      const bit = cellBit(x, y, z);
-      if (hasBit(solids.get(key) ?? null, bit) || hasBit(water?.get(key) ?? null, bit)) return y + 1;
-    }
-    return null;
-  };
-  const centerTop = topAtCenterColumn();
-
   return {
-    height,
-    spawnPosition: {
-      x: 0,
-      y: (centerTop ?? 2) + EXPLORER_EYE_HEIGHT + SPAWN_CLEARANCE,
-      z: 0,
-    },
+    spawnPosition: { x: 0, y: height + 8, z: 0 },
     collides(position) {
       const feetY = position.y - EXPLORER_EYE_HEIGHT;
       return feetY < -COLLISION_EPSILON || intersects(position, solids);
