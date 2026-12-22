@@ -300,7 +300,7 @@ export function encodeMeshSnapshotArtifact(prepared: PreparedArenaBuild): Uint8A
   const payload = buildCompactMeshPayload(
     build.packed ?? packVoxelBlocks(build.blocks),
     getPalette(palette).map((block) => block.id),
-    { size: { x: gridSize, y: gridSize, z: gridSize } },
+    { size: { x: gridSize, y: gridSize, z: gridSize }, hiddenBlockWalls: true },
   );
   // must match the persisted hints
   payload.filteredBlockCount = voxelBuildBlockCount(prepared.fullBuild);
