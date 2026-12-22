@@ -7,7 +7,7 @@ import {
   createExplorerCollisionWorld,
   moveExplorerPlayerAxis,
   setExplorerMoveDirection,
-} from "@/lib/voxel/explorerCollision";
+} from "@/components/voxel/explorer/collision";
 import { readVoxelWorldPartBytes } from "@/lib/voxel/world";
 import { encodeBinaryVoxelBuild } from "@/lib/voxel/binaryBuild";
 import {

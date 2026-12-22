@@ -16,8 +16,8 @@ import { VoxelEmptyState } from "@/components/voxel/VoxelEmptyState";
 import {
   VoxelExplorerLaunchButton,
   useVoxelExplorerActive,
-  type VoxelExplorerBuild,
 } from "@/components/voxel/VoxelExplorerLauncher";
+import type { VoxelExplorerBuild } from "@/components/voxel/explorer/builds";
 import { MAX_BLOCKS_BY_GRID, type GridSize } from "@/lib/ai/limits";
 import { formatBuildSetup } from "@/lib/arena/buildSetup";
 import { getPalette } from "@/lib/blocks/palettes";

@@ -15,6 +15,7 @@ import { VoxelEmptyState } from "@/components/voxel/VoxelEmptyState";
 import { readBuildVariantPayload } from "@/lib/arena/clientBuildResponse";
 import type { GalleryCandidatePayload, GalleryExamplePayload } from "@/lib/gallery/service";
 import { formatBuildDuration, formatBuildJsonSize } from "@/lib/buildMetrics";
+import { galleryExplorerBuildId } from "@/lib/voxel/explorerBuildId";
 
 type GallerySort = "top" | "new" | "official";
 
@@ -478,7 +479,7 @@ export function GalleryDetail({ candidate }: { candidate: GalleryDetailPayload }
         exportLabel={example.model.label}
         exportPrompt={candidate.prompt}
         explorer={build && !loading ? {
-          id: `gallery:${example.id}`,
+          id: galleryExplorerBuildId(example.id),
           model: example.model.label,
           prompt: candidate.prompt,
           source: "gallery",

@@ -11,18 +11,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { RenderableVoxelBuild } from "@/lib/voxel/packedBlocks";
-
-export type VoxelExplorerBuild = {
-  id: string;
-  model: string;
-  prompt: string;
-  blockCount: number;
-  source: "benchmark" | "gallery" | "current";
-  checksum: string | null;
-  palette: "simple" | "advanced";
-  voxelBuild: RenderableVoxelBuild;
-};
+import type { VoxelExplorerBuild } from "@/components/voxel/explorer/builds";
 
 type ExplorerRequest = {
   build: VoxelExplorerBuild;

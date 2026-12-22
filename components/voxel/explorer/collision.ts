@@ -9,7 +9,6 @@ import {
   type VoxelWorldDelivery,
   type VoxelWorldManifest,
   type VoxelWorldMixedRegion,
-  type VoxelWorldPartRef,
   type VoxelWorldRegion,
   type VoxelWorldRegionPage,
   type VoxelWorldRegionPageRef,
