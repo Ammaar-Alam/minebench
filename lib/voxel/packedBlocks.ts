@@ -35,7 +35,7 @@ export type PackedVoxelBoxRecord = VoxelBox & { typeId: number };
 // A build whose blocks may live in packed form
 export type RenderableVoxelBuild = VoxelBuild & {
   meshFacts?: VoxelMeshFacts;
-  // ready to draw, delivered without its blocks
+  // ready to draw without blocks
   mesh?: VoxelMeshPayload;
   world?: VoxelWorldDelivery;
 };

@@ -56,7 +56,7 @@ type ViewerProps = {
   palette: "simple" | "advanced";
   expectedBlockCount?: number;
   meshCacheKey?: string | null;
-  // draws merged surfaces, for builds that fit a grid of this size
+  // set to draw merged surfaces
   compactGridSize?: number;
   getPremeshedPayloadPromise?: () => Promise<VoxelMeshPayload> | null;
   onPremeshedPayloadConsumed?: (promise: Promise<VoxelMeshPayload>) => void;
@@ -681,7 +681,7 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
       // Even if we don't rebuild, ensure our "ready" signal stays false while we haven't reached
       // the expected block count (e.g. during stream hydration).
       const currentReady = Boolean(voxelGroupRef.current && lastBuiltBlocks >= requiredBlocks);
-      // a build can finish before the parent resets for it, so repeat the state even if unchanged
+      // the parent may have reset after the build finished
       readyRef.current = currentReady;
       firstRenderReadyRef.current = currentReady;
       onBuildReadyChangeRef.current?.(currentReady);

@@ -74,6 +74,6 @@ assert.deepEqual(
   encodeWorldMeshPayload(payload),
   "the artifact must restore the mesh exactly",
 );
-assert.throws(() => decodeMeshArtifact(encoded.slice(0, -1)), /body length mismatch/);
+assert.throws(() => decodeMeshArtifact(encoded.slice(0, -1)), /truncated/);
 
 console.log("mesh artifact checks passed");

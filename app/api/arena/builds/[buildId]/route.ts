@@ -127,7 +127,7 @@ function parseVariant(value: string | null): ArenaBuildVariant {
   return value === "preview" ? "preview" : "full";
 }
 
-// these formats carry no build identity, so stored bytes can be sent as they are
+// no build identity inside to rewrite
 function isMeshArtifact(format: ArenaSnapshotArtifactFormat): boolean {
   return format === "mesh" || format === "mesh-facts";
 }

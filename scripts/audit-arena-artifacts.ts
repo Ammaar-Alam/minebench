@@ -196,23 +196,13 @@ function verifyBinarySnapshotPayload(
   return null;
 }
 
-function verifyMeshFactsSnapshotPayload(bytes: Uint8Array): string | null {
+function verifyDecodes(label: string, decode: (bytes: Uint8Array) => unknown, bytes: Uint8Array): string | null {
   try {
-    decodeVoxelMeshFacts(bytes);
+    decode(bytes);
     return null;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return `mesh facts snapshot payload is invalid: ${message}`;
-  }
-}
-
-function verifyMeshSnapshotPayload(bytes: Uint8Array): string | null {
-  try {
-    decodeMeshArtifact(bytes);
-    return null;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return `mesh snapshot payload is invalid: ${message}`;
+    return `${label} snapshot payload is invalid: ${message}`;
   }
 }
 
@@ -427,9 +417,9 @@ async function runDeepAudit(args: Args): Promise<number> {
           : requirement.kind === "snapshot-binary"
             ? verifyBinarySnapshotPayload(bytes, row.id, requirement.variant, checksum)
             : requirement.kind === "snapshot-mesh-facts"
-              ? verifyMeshFactsSnapshotPayload(bytes)
+              ? verifyDecodes("mesh facts", decodeVoxelMeshFacts, bytes)
             : requirement.kind === "snapshot-mesh"
-              ? verifyMeshSnapshotPayload(bytes)
+              ? verifyDecodes("mesh", decodeMeshArtifact, bytes)
             : verifySnapshotPayload(bytes, row.id, requirement.variant, checksum);
       if (contentError) {
         failures.push({ buildId: row.id, requirement: label, reason: contentError });

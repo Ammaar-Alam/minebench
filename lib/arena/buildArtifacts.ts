@@ -109,7 +109,7 @@ export type PreparedArenaBuild = {
   hints: ArenaBuildLoadHints;
   buildRef: ArenaBuildRef;
   previewRef: ArenaBuildRef;
-  // unfiltered blocks, so meshing can tell buried faces from the walls of hollow rooms
+  // unfiltered so meshing can tell buried faces from room walls
   meshSource?: { build: RenderableVoxelBuild; gridSize: number; palette: "simple" | "advanced" };
 };
 
@@ -126,7 +126,7 @@ type ParsedArenaBuild = {
 
 type PrepareArenaBuildOptions = {
   signal?: AbortSignal;
-  // skips the shared cache, which should not hold a second copy of the build
+  // keeps meshSource and skips the shared cache
   forArtifacts?: boolean;
 };
 
@@ -458,6 +458,7 @@ function createPrepared(
   fullBuild: RenderableVoxelBuild,
   payloadEstimatedBytes: number | null,
   checksumOverride?: string | null,
+  keepSource = false,
 ): PreparedArenaBuild {
   const renderBuild = filterRenderableVoxelBuild(fullBuild);
   const hintsFromMetadata = deriveArenaBuildLoadHints({
@@ -509,6 +510,15 @@ function createPrepared(
       variant: "preview",
       checksum,
     },
+    ...(keepSource
+      ? {
+          meshSource: {
+            build: fullBuild,
+            gridSize: normalizeGridSize(source.gridSize),
+            palette: normalizePalette(source.palette),
+          },
+        }
+      : {}),
   };
 }
 
@@ -517,26 +527,13 @@ export function prepareArenaBuildFromBuild(
   fullBuild: RenderableVoxelBuild,
   opts?: { payloadEstimatedBytes?: number | null; checksum?: string | null },
 ): PreparedArenaBuild {
-  return {
-    ...createPrepared(
-      source,
-      fullBuild,
-      opts?.payloadEstimatedBytes ?? null,
-      opts?.checksum ?? normalizeStoredChecksum(source),
-    ),
-    meshSource: createMeshSource(source, fullBuild),
-  };
-}
-
-function createMeshSource(
-  source: ArenaBuildSource,
-  build: RenderableVoxelBuild,
-): PreparedArenaBuild["meshSource"] {
-  return {
-    build,
-    gridSize: normalizeGridSize(source.gridSize),
-    palette: normalizePalette(source.palette),
-  };
+  return createPrepared(
+    source,
+    fullBuild,
+    opts?.payloadEstimatedBytes ?? null,
+    opts?.checksum ?? normalizeStoredChecksum(source),
+    true,
+  );
 }
 
 function pruneCache() {
@@ -697,14 +694,6 @@ export async function prepareArenaBuild(
   const storedChecksum = normalizeStoredChecksum(source);
   throwIfAborted(opts?.signal);
 
-  if (opts?.forArtifacts) {
-    const parsed = await parseAndValidateBuild(source, opts);
-    return {
-      ...createPrepared(source, parsed.build, parsed.payloadEstimatedBytes, storedChecksum),
-      meshSource: createMeshSource(source, parsed.build),
-    };
-  }
-
   if (!ARENA_ARTIFACTS_ENABLED) {
     // debug path keeps behavior simple when artifact prep is disabled
     const parsed = await parseAndValidateBuild(source, opts);
@@ -717,9 +706,9 @@ export async function prepareArenaBuild(
 
   // Private payloads must remain tied to a live database ownership check, and
   // checksumless payloads cannot safely reuse entries after in-place writes.
-  if (!storedChecksum || source.privateAccessOnly) {
+  if (opts?.forArtifacts || !storedChecksum || source.privateAccessOnly) {
     const parsed = await parseAndValidateBuild(source, opts);
-    return createPrepared(source, parsed.build, parsed.payloadEstimatedBytes, storedChecksum);
+    return createPrepared(source, parsed.build, parsed.payloadEstimatedBytes, storedChecksum, opts?.forArtifacts);
   }
 
   const cacheKey = buildCacheKey(source, storedChecksum);
@@ -749,7 +738,7 @@ export async function prepareArenaBuild(
   return awaitPreparedWithCallerAbort(promise, opts?.signal);
 }
 
-// sent as json, which packed blocks do not survive
+// packed blocks do not survive json
 export function pickInitialBuild(prepared: PreparedArenaBuild): VoxelBuild {
   return toObjectBackedVoxelBuild(pickBuildVariant(prepared, prepared.hints.initialVariant));
 }

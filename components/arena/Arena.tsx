@@ -74,8 +74,7 @@ function modelRevealLabel(model: ArenaModelReveal | null | undefined): string | 
 // client deploy and needs no coordination with what storage holds.
 const BINARY_ARTIFACT_READS_ENABLED =
   (process.env.NEXT_PUBLIC_ARENA_BINARY_ARTIFACT_READS_ENABLED ?? "").trim() === "1";
-// Both sides of a matchup are drawn the same way, so turn this on only once
-// stored builds have mesh artifacts; without one the browser has to make it.
+// needs stored mesh artifacts or the browser has to make them
 const COMPACT_MESHES_ENABLED =
   BINARY_ARTIFACT_READS_ENABLED &&
   (process.env.NEXT_PUBLIC_ARENA_COMPACT_MESHES_ENABLED ?? "").trim() === "1";

@@ -302,7 +302,7 @@ export function encodeMeshSnapshotArtifact(prepared: PreparedArenaBuild): Uint8A
     getPalette(palette).map((block) => block.id),
     { size: { x: gridSize, y: gridSize, z: gridSize } },
   );
-  // clients compare this with the persisted hints to tell a full build from a preview
+  // must match the persisted hints
   payload.filteredBlockCount = voxelBuildBlockCount(prepared.fullBuild);
   return encodeMeshArtifact(payload);
 }

@@ -82,7 +82,7 @@ int worldQuadColorIndex = int((worldQuad.w & 3u) * 4u + ((worldQuad.w >> (2u + w
 `;
 }
 
-// reads the block under one point of a surface, with zero alpha where the surface has a hole
+// zero alpha marks a hole
 const surfaceSampleFragment = (solid: boolean) => `
 vec4 sampleWorldSurface(sampler2D atlas, vec2 cellUv, vec2 mapUv, vec2 dx, vec2 dy) {
   uvec2 size = uvec2(vWorldSurfaceQuad.y & 1023u, (vWorldSurfaceQuad.y >> 10u) & 1023u);
@@ -120,7 +120,7 @@ ${solid ? `  uint offset = vWorldSurfaceQuad.z + size.y + cell.y * size.x + cell
   return vec4(color, 1.0);
 }`;
 
-// multisampling only smooths triangle edges, so blend the blocks sharing a pixel at the same four points
+// msaa only smooths triangle edges so blend blocks inside a pixel here
 function surfaceMapFragment(solid: boolean): string {
   const center = "sampleWorldSurface(map, vWorldSurfaceUv, clamp(vMapUv, vec2(0.0001), worldSurfaceMapSize - 0.0001), worldSurfaceDx, worldSurfaceDy)";
   return `
@@ -145,7 +145,7 @@ diffuseColor.rgb *= worldSurfaceSum.rgb / worldSurfaceSum.a;
 `;
 }
 
-// older saved pages can have holes, and a row header counts the cells before it
+// older saved pages can have holes
 function isSolidSurface(quads: Uint32Array, count: number, texels: Uint32Array): boolean {
   for (let offset = 0; offset < count * 4; offset += 4) {
     const width = quads[offset + 1]! & 1023;
@@ -200,7 +200,7 @@ vWorldSurfaceUv = worldQuadFace < 4u
       .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nobjectNormal = worldQuadNormal;")
       .replace("#include <begin_vertex>", `#include <begin_vertex>
 transformed = worldQuadPosition - worldQuadAnchor;
-${sealed ? `// overlap neighbours by a few hundredths of a pixel so uneven edges leave no gaps
+${sealed ? `// overlap neighbours slightly to hide gaps
 vec2 worldQuadHalf = vec2(worldQuadWidth, worldQuadHeight) * 0.5;
 vec3 worldQuadCenter = worldQuadFace < 2u ? vec3(worldQuadPlane, worldQuadV + worldQuadHalf.y, worldQuadU + worldQuadHalf.x)
   : worldQuadFace < 4u ? vec3(worldQuadU + worldQuadHalf.x, worldQuadV + worldQuadHalf.y, worldQuadPlane)

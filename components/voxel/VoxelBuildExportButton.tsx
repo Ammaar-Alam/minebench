@@ -9,7 +9,7 @@ import {
 
 type Props = {
   build: RenderableVoxelBuild | null;
-  // fetches the blocks of a build delivered as a mesh
+  // blocks for a build delivered as a mesh
   loadBuild?: () => Promise<RenderableVoxelBuild>;
   palette: "simple" | "advanced";
   fileLabel?: string;
@@ -149,19 +149,14 @@ export function VoxelBuildExportButton({
     setStatus({ type: "working", requestId, format, stage: "Preparing" });
     setMenuOpen(false);
 
-    let source = build;
-    if (build.mesh && loadBuild) {
-      try {
-        source = await loadBuild();
-      } catch (error) {
-        worker.terminate();
-        if (workerRef.current !== worker) return;
-        workerRef.current = null;
-        setStatus({ type: "error", message: error instanceof Error ? error.message : "Export failed" });
-        return;
-      }
-      // closed or restarted while the blocks were loading
-      if (workerRef.current !== worker) return;
+    const source = build.mesh && loadBuild ? await loadBuild().catch(() => null) : build;
+    // closed or restarted meanwhile
+    if (workerRef.current !== worker) return;
+    if (!source) {
+      worker.terminate();
+      workerRef.current = null;
+      setStatus({ type: "error", message: "Couldn't load build" });
+      return;
     }
 
     worker.onmessage = (event: MessageEvent<WorkerResponse>) => {

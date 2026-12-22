@@ -123,7 +123,7 @@ export function packWorldSurfaceTiles(
     pageUsed += wordCount;
   };
 
-  // solid rectangles keep outlines and holes as geometry so multisampling smooths them
+  // solid rectangles so msaa smooths outlines and holes
   const finishTile = () => {
     for (let row = 0; row < TILE_SIZE; row += 1) {
       while (rows[row] !== 0) {
