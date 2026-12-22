@@ -1,4 +1,5 @@
 import { ATLAS, hasAtlasKey } from "@/lib/blocks/atlas";
+import { hasCornerShading } from "@/lib/blocks/registry";
 import { getTextureKey, type Face } from "@/lib/blocks/textures";
 import {
   computePackedFaceAO,
@@ -79,6 +80,7 @@ type FaceMetadata = {
 };
 
 type TypeMetadata = {
+  shaded: boolean;
   faces: FaceMetadata[];
 };
 
@@ -290,6 +292,7 @@ function buildTypeMetadata(typeNames: readonly string[], allowed: ReadonlySet<st
     if (!allowed.has(type)) return null;
     const bucket = worldQuadBucketFor(type);
     return {
+      shaded: hasCornerShading(type),
       faces: DIRS.map((direction, directionIndex) => {
         const textureKey = getTextureKey(type, direction.face);
         const axes = faceAxes(direction.face, bucket);
@@ -513,7 +516,7 @@ export function buildWorldRegionGreedyMeshPayload(
       if ((visibleFaceMask & (1 << face.directionIndex)) === 0) continue;
       const direction = face.direction;
       const atlasWord = face.atlasWord;
-      const shaded = face.bucket !== "emissive" && face.bucket !== "water";
+      const shaded = metadata.shaded;
       // facts hold a byte for every shaded face, even one without a texture
       const storedAoByte = shaded ? storedShading?.[shadedFaces++] : undefined;
       if (atlasWord === null) continue;

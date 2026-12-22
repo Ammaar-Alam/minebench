@@ -1,4 +1,4 @@
-import { getRenderKind, WATER_BLOCK_ID } from "@/lib/blocks/registry";
+import { getRenderKind, hasCornerShading, WATER_BLOCK_ID } from "@/lib/blocks/registry";
 import { getAtlasUv, hasAtlasKey } from "@/lib/blocks/atlas";
 import { getTextureKey, type Face } from "@/lib/blocks/textures";
 import { isVoxelOccluder } from "@/lib/voxel/renderVisibility";
@@ -38,7 +38,6 @@ export type MeshWorkerRequest =
       type: "build";
       blocks: PackedVoxelBlocks;
       allowedBlockIds: string[];
-      blockLimit?: number;
       worldRegion?: WorldRegionMeshOptions;
       compact?: boolean;
     }
@@ -70,7 +69,7 @@ type PreparedMeshData = {
   waterBlockIndices: Int32Array;
   waterCount: number;
   filteredBlockCount: number;
-  maxInputBlocks: number;
+  blockCount: number;
   bounds: SerializedBuildBounds;
   cx: number;
   cy: number;
@@ -83,7 +82,7 @@ type FaceUv = readonly [number, number, number, number, number, number, number, 
 type PreResolvedFaceTable = {
   valid: Uint8Array;
   bucketIndex: Uint8Array;
-  isEmissive: Uint8Array;
+  isShaded: Uint8Array;
   tints: Array<FaceTint | null>;
   uvs: Array<FaceUv | null>;
 };
@@ -120,7 +119,7 @@ function buildFaceTable(
   const numFaces = numTypes * 6;
   const valid = new Uint8Array(numFaces);
   const bucketIndex = new Uint8Array(numFaces);
-  const isEmissive = new Uint8Array(numFaces);
+  const isShaded = new Uint8Array(numFaces);
   const tints = new Array<FaceTint | null>(numFaces).fill(null);
   const uvs = new Array<FaceUv | null>(numFaces).fill(null);
 
@@ -131,13 +130,13 @@ function buildFaceTable(
     const kind = getRenderKind(typeName) ?? "opaque";
     const bIndex =
       kind === "transparent" ? 2 : kind === "cutout" ? 1 : kind === "emissive" ? 3 : 0;
-    const emissive = kind === "emissive" ? 1 : 0;
+    const shaded = hasCornerShading(typeName) ? 1 : 0;
 
     for (let dIdx = 0; dIdx < 6; dIdx += 1) {
       const d = DIRS[dIdx];
       const texKey = getTextureKey(typeName, d.face);
       const faceIdx = typeId * 6 + dIdx;
-      isEmissive[faceIdx] = emissive;
+      isShaded[faceIdx] = shaded;
       if (!hasAtlasKey(texKey)) continue;
 
       const uv = getAtlasUv(texKey);
@@ -150,7 +149,7 @@ function buildFaceTable(
     }
   }
 
-  return { valid, bucketIndex, isEmissive, tints, uvs };
+  return { valid, bucketIndex, isShaded, tints, uvs };
 }
 
 function meshProgress(processedBlocks: number, totalBlocks: number, stageLabel: string): BuildProgress {
@@ -222,7 +221,6 @@ function computeFaceAOWithCache(
 function* prepareMeshData(
   blocks: PackedVoxelBlocks,
   allowedBlockIds: string[],
-  blockLimit?: number,
   factsVisibilityMasks?: Uint8Array,
 ): MeshSteps<PreparedMeshData> {
   const allowed = new Set(allowedBlockIds);
@@ -231,14 +229,10 @@ function* prepareMeshData(
     throw new Error("Mesh facts visibility masks do not match block count");
   }
 
-  const rawCount = typeof blocks.count === "number" ? blocks.count : typeIds.length;
-  const inputLimit =
-    typeof blockLimit === "number" && Number.isFinite(blockLimit)
-      ? Math.max(0, Math.floor(blockLimit))
-      : rawCount;
-  const maxInputBlocks = Math.min(rawCount, inputLimit);
+  // the arrays can be longer than the blocks they hold
+  const blockCount = blocks.count;
 
-  const table = new SpatialBlockTable(factsVisibilityMasks ? 0 : maxInputBlocks);
+  const table = new SpatialBlockTable(factsVisibilityMasks ? 0 : blockCount);
   const materialOccluding = new Uint8Array(factsVisibilityMasks ? 0 : typeNames.length);
 
   for (let i = 0; i < materialOccluding.length; i += 1) {
@@ -246,9 +240,9 @@ function* prepareMeshData(
     materialOccluding[i] = isVoxelOccluder(name) ? 1 : 0;
   }
 
-  const visibleFaceMasks = factsVisibilityMasks ?? new Uint8Array(maxInputBlocks);
-  const nonWaterBlockIndices = new Int32Array(maxInputBlocks);
-  const waterBlockIndices = new Int32Array(maxInputBlocks);
+  const visibleFaceMasks = factsVisibilityMasks ?? new Uint8Array(blockCount);
+  const nonWaterBlockIndices = new Int32Array(blockCount);
+  const waterBlockIndices = new Int32Array(blockCount);
   let nonWaterCount = 0;
   let waterCount = 0;
 
@@ -259,18 +253,18 @@ function* prepareMeshData(
   let maxY = -Infinity;
   let maxZ = -Infinity;
 
-  for (let i = 0; i < maxInputBlocks && !factsVisibilityMasks; i += 1) {
+  for (let i = 0; i < blockCount && !factsVisibilityMasks; i += 1) {
     const typeId = typeIds[i];
     const type = typeNames[typeId];
     if (!type || !allowed.has(type)) continue;
     table.set(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2], typeId);
     if ((i & (PROGRESS_EVERY - 1)) === 0) {
-      yield meshProgress(i, maxInputBlocks, "Indexing blocks");
+      yield meshProgress(i, blockCount, "Indexing blocks");
     }
   }
 
   const filterLabel = factsVisibilityMasks ? "Loading mesh facts" : "Filtering hidden blocks";
-  for (let i = 0; i < maxInputBlocks; i += 1) {
+  for (let i = 0; i < blockCount; i += 1) {
     const typeId = typeIds[i];
     const type = typeNames[typeId];
     if (!type || !allowed.has(type)) continue;
@@ -302,7 +296,7 @@ function* prepareMeshData(
     }
 
     if ((i & (PROGRESS_EVERY - 1)) === 0) {
-      yield meshProgress(i, maxInputBlocks, filterLabel);
+      yield meshProgress(i, blockCount, filterLabel);
     }
   }
 
@@ -320,7 +314,7 @@ function* prepareMeshData(
     waterBlockIndices,
     waterCount,
     filteredBlockCount: nonWaterCount + waterCount,
-    maxInputBlocks,
+    blockCount,
     bounds: frame.bounds,
     cx: frame.anchor[0],
     cy: frame.anchor[1],
@@ -359,7 +353,7 @@ function appendStandardFaces(
     if ((visibleFaceMask & (1 << dIdx)) === 0) continue;
     const d = DIRS[dIdx];
     const faceIdx = baseFaceIdx + dIdx;
-    const shaded = faceTable.isEmissive[faceIdx] === 0;
+    const shaded = faceTable.isShaded[faceIdx] === 1;
     let ao: readonly [number, number, number, number] | undefined;
     if (factsAmbientOcclusion && shaded) {
       if (factsAmbientOcclusion.cursor >= factsAmbientOcclusion.bytes.length) {
@@ -597,7 +591,6 @@ function* buildWaterSurfaceBucket(prepared: PreparedMeshData): MeshSteps<MeshBuc
 export function* buildMeshPayloadSteps(
   blocks: PackedVoxelBlocks,
   allowedBlockIds: string[],
-  blockLimit?: number,
   worldRegion?: WorldRegionMeshOptions,
   compact?: boolean,
 ): MeshSteps<VoxelMeshPayload> {
@@ -605,11 +598,12 @@ export function* buildMeshPayloadSteps(
   if (compact) {
     try {
       return buildCompactMeshPayload(blocks, allowedBlockIds, { size: packedBlocksExtent(blocks) });
-    } catch {
+    } catch (error) {
       // previews can hold repeated or misplaced blocks, which only the bucketed mesh can draw
+      console.warn("Compact mesh failed", error);
     }
   }
-  return yield* meshSteps(blocks, allowedBlockIds, blockLimit, null);
+  return yield* meshSteps(blocks, allowedBlockIds, null);
 }
 
 function* buildMeshPayloadFromFactsSteps(
@@ -619,21 +613,20 @@ function* buildMeshPayloadFromFactsSteps(
 ): MeshSteps<VoxelMeshPayload> {
   const allowed = new Set(allowedBlockIds);
   if (facts.blocks.typeNames.some((type) => !allowed.has(type))) {
-    return yield* buildMeshPayloadSteps(facts.blocks, allowedBlockIds, undefined, undefined, compact);
+    return yield* buildMeshPayloadSteps(facts.blocks, allowedBlockIds, undefined, compact);
   }
   if (compact) {
     return buildCompactMeshPayload(facts.blocks, allowedBlockIds, { size: packedBlocksExtent(facts.blocks), facts });
   }
-  return yield* meshSteps(facts.blocks, allowedBlockIds, undefined, facts);
+  return yield* meshSteps(facts.blocks, allowedBlockIds, facts);
 }
 
 function* meshSteps(
   blocks: PackedVoxelBlocks,
   allowedBlockIds: string[],
-  blockLimit: number | undefined,
   facts: VoxelMeshFacts | null,
 ): MeshSteps<VoxelMeshPayload> {
-  const prepared = yield* prepareMeshData(blocks, allowedBlockIds, blockLimit, facts?.visibilityMasks);
+  const prepared = yield* prepareMeshData(blocks, allowedBlockIds, facts?.visibilityMasks);
   const faceTable = buildFaceTable(prepared.typeNames, prepared.allowed);
   const opaque = makeBucket();
   const cutout = makeBucket();
@@ -692,11 +685,10 @@ export function drainMeshSteps<T>(steps: MeshSteps<T>, onProgress?: (progress: B
 export function buildMeshPayload(
   blocks: PackedVoxelBlocks,
   allowedBlockIds: string[],
-  blockLimit?: number,
   worldRegion?: WorldRegionMeshOptions,
   compact?: boolean,
 ): VoxelMeshPayload {
-  return drainMeshSteps(buildMeshPayloadSteps(blocks, allowedBlockIds, blockLimit, worldRegion, compact));
+  return drainMeshSteps(buildMeshPayloadSteps(blocks, allowedBlockIds, worldRegion, compact));
 }
 
 export function buildMeshPayloadFromFacts(
@@ -753,7 +745,6 @@ if ("WorkerGlobalScope" in globalThis) {
         : buildMeshPayloadSteps(
             message.blocks,
             message.allowedBlockIds,
-            message.blockLimit,
             message.worldRegion,
             message.compact,
           );

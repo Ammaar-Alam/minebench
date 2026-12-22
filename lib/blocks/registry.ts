@@ -12,20 +12,17 @@ for (const def of [...SIMPLE_PALETTE, ...ADVANCED_PALETTE]) {
   if (!defs.has(def.id)) defs.set(def.id, def);
 }
 
-export function getBlockDefinition(id: string): BlockDefinition | undefined {
-  return defs.get(id);
-}
-
-export function isKnownBlockId(id: string): boolean {
-  return defs.has(id);
-}
-
 export function getRenderKind(id: string): BlockDefinition["render"] {
   return defs.get(id)?.render;
 }
 
 export function hasLeafTint(id: string): boolean {
   return tintedLeaves.has(id);
+}
+
+// stored mesh facts hold one corner shading byte for each visible face of these blocks
+export function hasCornerShading(id: string): boolean {
+  return id !== WATER_BLOCK_ID && getRenderKind(id) !== "emissive";
 }
 
 // players move through liquids instead of standing on them

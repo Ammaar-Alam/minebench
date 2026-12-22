@@ -1,4 +1,4 @@
-import { getRenderKind, WATER_BLOCK_ID } from "@/lib/blocks/registry";
+import { hasCornerShading } from "@/lib/blocks/registry";
 import type { VoxelMeshFacts } from "@/lib/voxel/meshTypes";
 import {
   computePackedFaceAO,
@@ -109,7 +109,7 @@ export function createVoxelMeshFacts(blocks: PackedVoxelBlocks): VoxelMeshFacts 
     const mask = visibilityMasks[i];
     if (mask === 0) continue;
     const type = blocks.typeNames[blocks.typeIds[i]];
-    if (type === WATER_BLOCK_ID || getRenderKind(type) === "emissive") continue;
+    if (!hasCornerShading(type)) continue;
     const x = blocks.positions[i * 3];
     const y = blocks.positions[i * 3 + 1];
     const z = blocks.positions[i * 3 + 2];
@@ -234,7 +234,7 @@ export function decodeVoxelMeshFacts(bytes: Uint8Array): VoxelMeshFacts {
     const faces = faceCount(mask);
     visibleFaceCount += faces;
     const type = blocks.typeNames[blocks.typeIds[i]];
-    if (type !== WATER_BLOCK_ID && getRenderKind(type) !== "emissive") {
+    if (hasCornerShading(type)) {
       ambientOcclusionFaceCount += faces;
     }
   }

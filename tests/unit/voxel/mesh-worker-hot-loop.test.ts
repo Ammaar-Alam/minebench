@@ -120,7 +120,7 @@ function testGoldenFixtureParity() {
   assert.deepEqual(buildMeshPayloadFromFacts(createVoxelMeshFacts(packed), allowed), payload);
   assert.deepEqual(
     buildMeshPayloadFromFacts(createVoxelMeshFacts(packed), allowed, true),
-    buildMeshPayload(packed, allowed, undefined, undefined, true),
+    buildMeshPayload(packed, allowed, undefined, true),
   );
 
   // frozen from the preoptimization mesher so byte changes require deliberate review
@@ -151,7 +151,7 @@ function testGoldenFixtureParity() {
     },
   );
 
-  assert.ok(buildMeshPayload(packed, allowed, 4).filteredBlockCount <= 4);
+  assert.ok(buildMeshPayload({ ...packed, count: 4 }, allowed).filteredBlockCount <= 4);
 }
 
 function main() {

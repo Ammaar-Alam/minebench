@@ -372,10 +372,7 @@ function collectRevealGeometries(group: THREE.Group): RevealGeometry[] {
     if (!(child instanceof THREE.Mesh)) return;
     const geo = child.geometry;
     if (!(geo instanceof THREE.BufferGeometry)) return;
-    const total =
-      geo instanceof THREE.InstancedBufferGeometry
-        ? geo.instanceCount
-        : geo.getIndex()?.count ?? geo.getAttribute("position")?.count ?? 0;
+    const total = geo.getIndex()?.count ?? geo.getAttribute("position")?.count ?? 0;
     if (total <= 0) return;
     geometries.push({ geo, total });
   });
@@ -385,11 +382,8 @@ function collectRevealGeometries(group: THREE.Group): RevealGeometry[] {
 function applyRevealFraction(geometries: RevealGeometry[], fraction: number) {
   const clamped = THREE.MathUtils.clamp(fraction, 0, 1);
   for (const g of geometries) {
-    if (g.geo instanceof THREE.InstancedBufferGeometry) {
-      g.geo.instanceCount = Math.ceil(g.total * clamped);
-    } else {
-      g.geo.setDrawRange(0, Math.floor((g.total * clamped) / 3) * 3);
-    }
+    const count = Math.floor((g.total * clamped) / 3) * 3;
+    g.geo.setDrawRange(0, count);
   }
 }
 

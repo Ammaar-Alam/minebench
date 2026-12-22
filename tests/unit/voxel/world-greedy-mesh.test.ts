@@ -547,7 +547,7 @@ function decodeCompactPayload(payload: CompactMeshPayload): DecodedMeshPayload {
   const compact = compactPayload(buildWorldRegionGreedyMeshPayload(packed, allowed, {
     size: { x: 2, y: 1, z: 2 },
   }));
-  const worker = compactPayload(buildMeshPayload(packed, allowed, undefined, {
+  const worker = compactPayload(buildMeshPayload(packed, allowed, {
     size: { x: 2, y: 1, z: 2 },
   }));
   const decoded = decodeCompactPayload(compact);
@@ -556,10 +556,10 @@ function decodeCompactPayload(payload: CompactMeshPayload): DecodedMeshPayload {
     worker.worldQuads,
     buildCompactMeshPayload(packed, allowed, { size: { x: 2, y: 1, z: 2 } }).worldQuads,
   );
-  assert.deepEqual(buildMeshPayload(packed, allowed, undefined, undefined, true).worldQuads, worker.worldQuads);
+  assert.deepEqual(buildMeshPayload(packed, allowed, undefined, true).worldQuads, worker.worldQuads);
   const misplaced = packVoxelBlocks([{ x: 0, y: -1, z: 0, type: "stone" }]);
   assert.ok(
-    buildMeshPayload(misplaced, allowed, undefined, undefined, true).opaque,
+    buildMeshPayload(misplaced, allowed, undefined, true).opaque,
     "Previews with misplaced blocks must still draw",
   );
   assertLegacyBucketsNull(compact);

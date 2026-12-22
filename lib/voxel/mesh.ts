@@ -1,7 +1,6 @@
 import * as THREE from "three";
 import type { BlockDefinition } from "@/lib/blocks/palettes";
-import { hasLeafTint } from "@/lib/blocks/registry";
-import { ATLAS, getAtlasUv, hasAtlasKey } from "@/lib/blocks/atlas";
+import { getAtlasUv, hasAtlasKey } from "@/lib/blocks/atlas";
 import {
   copyPackedVoxelBlocks,
   packVoxelBlocks,
@@ -416,12 +415,7 @@ export async function createVoxelMeshPayloadInWorker(
       type: "build",
       blocks,
       allowedBlockIds: palette.map((entry) => entry.id),
-      // the filled prefix is authoritative; array length alone would let any
-      // trailing slack render as blocks at the origin
-      ...(worldRegion
-        ? {}
-        : { blockLimit: Math.min(blocks.count, opts?.blockLimit ?? Number.POSITIVE_INFINITY) }),
-      ...(worldRegion ? { worldRegion } : {}),
+      worldRegion,
       compact: opts?.compact,
     };
     const transferables: Transferable[] = [
@@ -465,7 +459,6 @@ async function createVoxelGroupAsyncLocal(
   const steps = buildMeshPayloadSteps(
     meshInputBlocks(build, opts),
     palette.map((entry) => entry.id),
-    opts?.blockLimit,
     opts?.worldRegion,
     opts?.compact,
   );

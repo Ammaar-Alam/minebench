@@ -12,6 +12,8 @@ export type WorldQuadBucket = {
   wordCount: number;
 };
 
+// stored mesh files and the browser mesh cache hold these words as they are
+// so a new layout needs a new magic in meshArtifact.ts and CACHE_VERSION in meshPayloadCache.ts
 export const WORLD_QUAD_WORDS = 4;
 export const WORLD_QUAD_FIELD_MAX = 1023;
 export const WORLD_QUAD_TINT_WHITE: WorldQuadTintIndex = 0;
