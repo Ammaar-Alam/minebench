@@ -3,6 +3,7 @@ import { prepareArenaBuildFromBuild } from "../../../lib/arena/buildArtifacts";
 import { encodeMeshSnapshotArtifact } from "../../../lib/arena/buildSnapshotArtifacts";
 import type { VoxelBlock } from "../../../lib/voxel/types";
 import { getPalette } from "../../../lib/blocks/palettes";
+import { buildMeshPayload } from "../../../lib/voxel/mesh.worker";
 import { decodeMeshArtifact, encodeMeshArtifact } from "../../../lib/voxel/meshArtifact";
 import { packVoxelBlocks } from "../../../lib/voxel/packedBlocks";
 import { encodeWorldMeshPayload } from "../../../lib/voxel/worldMesh";
@@ -59,19 +60,21 @@ assert.equal(hollow.faces, 6 * 64 + 6 * 4, "the walls of a sealed room must be k
 const types = ["stone", "dirt", "glass", "water", "oak_leaves", "glowstone", "oak_planks"];
 const mixed = cube(24, (x, y, z) => (x * 7 + y * 13 + z * 29) % 5 !== 0 || y < 4)
   .map((block) => ({ ...block, type: types[(block.x * 3 + block.y * 5 + block.z * 11) % types.length]! }));
-const payload = buildCompactMeshPayload(
-  packVoxelBlocks(mixed),
-  getPalette("advanced").map((block) => block.id),
-  { size: { x: 256, y: 256, z: 256 } },
+const paletteIds = getPalette("advanced").map((block) => block.id);
+const region = { size: { x: 256, y: 256, z: 256 } };
+const payload = buildCompactMeshPayload(packVoxelBlocks(mixed), paletteIds, region);
+const expected = Buffer.from(encodeWorldMeshPayload(payload));
+assert.ok(
+  expected.equals(encodeWorldMeshPayload(buildMeshPayload(packVoxelBlocks(mixed), paletteIds, undefined, region))),
+  "the browser must mesh a build the way the artifact does",
 );
 for (const name of ["cutout", "transparent", "water", "emissive"] as const) {
   assert.ok(payload.worldQuads![name]?.length, `the fixture must cover ${name}`);
 }
 assert.ok(payload.worldQuads!.surfaces?.length);
 const encoded = encodeMeshArtifact(payload);
-assert.deepEqual(
-  encodeWorldMeshPayload(decodeMeshArtifact(encoded)),
-  encodeWorldMeshPayload(payload),
+assert.ok(
+  expected.equals(encodeWorldMeshPayload(decodeMeshArtifact(encoded))),
   "the artifact must restore the mesh exactly",
 );
 assert.throws(() => decodeMeshArtifact(encoded.slice(0, -1)), /truncated/);
