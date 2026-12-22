@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { getPalette } from "../../../lib/blocks/palettes";
-import { createVoxelGroup, createVoxelGroupFromMeshPayload, type VoxelGroup } from "../../../lib/voxel/mesh";
+import { createVoxelGroupAsync, createVoxelGroupFromMeshPayload, type VoxelGroup } from "../../../lib/voxel/mesh";
 import { buildMeshPayload } from "../../../lib/voxel/mesh.worker";
 import { packVoxelBlocks } from "../../../lib/voxel/packedBlocks";
 import { buildWorldRegionGreedyMeshPayload } from "../../../lib/voxel/worldRegionMesh";
@@ -48,7 +48,7 @@ async function main() {
       assert.equal((words[offset + 1] >>> 10) & 1023, 1);
     }
 
-    const local = createVoxelGroup(build, palette, new THREE.Texture());
+    const local = await createVoxelGroupAsync(build, palette, new THREE.Texture());
     const uniform = await createVoxelWorldScene({ manifest: {
       kind: "voxel_world", version: 1, gridSize: 8192, palette: "advanced", leafSize: 64,
       source: { format: "build_json", sha256: "a".repeat(64), evaluatorVersion: 1 },

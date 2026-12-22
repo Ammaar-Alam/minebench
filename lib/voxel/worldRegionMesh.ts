@@ -9,7 +9,7 @@ import {
   type Direction,
   type SpatialBlockLookup,
 } from "@/lib/voxel/ambientOcclusion";
-import type { SerializedBuildBounds, TransferableVoxelBlocks, VoxelMeshPayload } from "@/lib/voxel/mesh";
+import type { SerializedBuildBounds, VoxelMeshPayload } from "@/lib/voxel/mesh";
 import type { PackedVoxelBlocks } from "@/lib/voxel/packedBlocks";
 import { isVoxelOccluder } from "@/lib/voxel/renderVisibility";
 import type { VoxelPoint } from "@/lib/voxel/types";
@@ -39,7 +39,7 @@ type Axis = "x" | "y" | "z";
 type BucketName = "opaque" | "cutout" | "transparent" | "water" | "emissive";
 
 type PreparedWorldRegionMesh = {
-  blocks: TransferableVoxelBlocks;
+  blocks: PackedVoxelBlocks;
   allowed: Set<string>;
   materialOccluding: Uint8Array;
   paletteTypeIds: Uint16Array;
@@ -466,7 +466,7 @@ function appendMergedPlane(
 }
 
 function prepareWorldRegionMesh(
-  blocks: TransferableVoxelBlocks,
+  blocks: PackedVoxelBlocks,
   allowedBlockIds: string[],
   opts: WorldRegionMeshOptions,
 ): PreparedWorldRegionMesh {
@@ -558,7 +558,7 @@ function prepareWorldRegionMesh(
 }
 
 export function buildWorldRegionGreedyMeshPayload(
-  blocks: TransferableVoxelBlocks,
+  blocks: PackedVoxelBlocks,
   allowedBlockIds: string[],
   opts: WorldRegionMeshOptions,
 ): VoxelMeshPayload {

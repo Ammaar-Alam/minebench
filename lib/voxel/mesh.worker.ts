@@ -7,11 +7,8 @@ import {
   unpackVoxelPlaneCellU,
   unpackVoxelPlaneCellV,
 } from "@/lib/voxel/coordinateKeys";
-import type {
-  SerializedBuildBounds,
-  TransferableVoxelBlocks,
-  VoxelMeshPayload,
-} from "@/lib/voxel/mesh";
+import type { SerializedBuildBounds, VoxelMeshPayload } from "@/lib/voxel/mesh";
+import type { PackedVoxelBlocks } from "@/lib/voxel/packedBlocks";
 import { appendQuad, makeBucket, serializeBucket, type MeshBucket } from "@/lib/voxel/meshBuckets";
 import {
   computeVisibleFaceMask,
@@ -24,16 +21,16 @@ import type { VoxelMeshFacts } from "@/lib/voxel/meshFacts";
 import { buildCompactMeshPayload } from "@/lib/voxel/worldMeshSource";
 import type { WorldRegionMeshOptions } from "@/lib/voxel/worldRegionMesh";
 
-type BuildProgress = {
+export type BuildProgress = {
   processedBlocks: number;
   totalBlocks: number;
   stageLabel?: string;
 };
 
-type WorkerRequest =
+export type MeshWorkerRequest =
   | {
       type: "build";
-      blocks: TransferableVoxelBlocks;
+      blocks: PackedVoxelBlocks;
       allowedBlockIds: string[];
       blockLimit?: number;
       worldRegion?: WorldRegionMeshOptions;
@@ -44,17 +41,21 @@ type WorkerRequest =
       allowedBlockIds: string[];
     };
 
-type WorkerResponse =
+export type MeshWorkerResponse =
   | { type: "progress"; progress: BuildProgress }
   | { type: "complete"; payload: VoxelMeshPayload }
   | { type: "error"; message: string };
+
+// The mesher reports progress by yielding, so the worker can drain it in one
+// go while the main thread awaits a yield between steps.
+export type MeshSteps<T> = Generator<BuildProgress, T, void>;
 
 type PreparedMeshData = {
   allowed: Set<string>;
   table: SpatialBlockTable;
   materialOccluding: Uint8Array;
   typeNames: string[];
-  blocks: TransferableVoxelBlocks;
+  blocks: PackedVoxelBlocks;
   visibleFaceMasks: Uint8Array;
   nonWaterBlockIndices: Int32Array;
   nonWaterCount: number;
@@ -84,6 +85,11 @@ type PreResolvedFaceTable = {
   uvs: Array<FaceUv | null>;
 };
 
+type FactsAmbientOcclusion = {
+  bytes: Uint8Array;
+  cursor: number;
+};
+
 type NeighborhoodCache = {
   table: SpatialBlockTable;
   materialOccluding: Uint8Array;
@@ -94,10 +100,6 @@ type NeighborhoodCache = {
   occludingMask: number;
 };
 
-const workerScope = (typeof self !== "undefined" ? self : globalThis) as unknown as typeof globalThis & {
-  postMessage?: (message: WorkerResponse, transfer?: Transferable[]) => void;
-  onmessage?: ((event: MessageEvent<WorkerRequest>) => void) | null;
-};
 const WATER_BLOCK_ID = "water";
 const PROGRESS_EVERY = 4096;
 const AO_FACTORS = [0.58, 0.72, 0.86, 1] as const;
@@ -197,17 +199,12 @@ function serializeBounds(prepared: PreparedMeshData): SerializedBuildBounds {
   return { min, max, center, radius };
 }
 
-function postProgress(processedBlocks: number, totalBlocks: number, stageLabel: string) {
-  if (typeof workerScope.postMessage !== "function") return;
-  const message: WorkerResponse = {
-    type: "progress",
-    progress: {
-      processedBlocks: Math.max(0, processedBlocks),
-      totalBlocks: Math.max(1, totalBlocks),
-      stageLabel,
-    },
+function meshProgress(processedBlocks: number, totalBlocks: number, stageLabel: string): BuildProgress {
+  return {
+    processedBlocks: Math.max(0, processedBlocks),
+    totalBlocks: Math.max(1, totalBlocks),
+    stageLabel,
   };
-  workerScope.postMessage(message);
 }
 
 function isOccludingInNeighborhood(
@@ -267,13 +264,19 @@ function computeFaceAOWithCache(
   ];
 }
 
-function prepareMeshData(
-  blocks: TransferableVoxelBlocks,
+// mesh facts carry each block's visible faces, so only raw blocks need the
+// neighbor table
+function* prepareMeshData(
+  blocks: PackedVoxelBlocks,
   allowedBlockIds: string[],
   blockLimit?: number,
-): PreparedMeshData {
+  factsVisibilityMasks?: Uint8Array,
+): MeshSteps<PreparedMeshData> {
   const allowed = new Set(allowedBlockIds);
   const { positions, typeIds, typeNames } = blocks;
+  if (factsVisibilityMasks && factsVisibilityMasks.length !== blocks.count) {
+    throw new Error("Mesh facts visibility masks do not match block count");
+  }
 
   const rawCount = typeof blocks.count === "number" ? blocks.count : typeIds.length;
   const inputLimit =
@@ -282,15 +285,15 @@ function prepareMeshData(
       : rawCount;
   const maxInputBlocks = Math.min(rawCount, inputLimit);
 
-  const table = new SpatialBlockTable(maxInputBlocks);
-  const materialOccluding = new Uint8Array(typeNames.length);
+  const table = new SpatialBlockTable(factsVisibilityMasks ? 0 : maxInputBlocks);
+  const materialOccluding = new Uint8Array(factsVisibilityMasks ? 0 : typeNames.length);
 
-  for (let i = 0; i < typeNames.length; i += 1) {
+  for (let i = 0; i < materialOccluding.length; i += 1) {
     const name = typeNames[i];
     materialOccluding[i] = isVoxelOccluder(name) ? 1 : 0;
   }
 
-  const visibleFaceMasks = new Uint8Array(maxInputBlocks);
+  const visibleFaceMasks = factsVisibilityMasks ?? new Uint8Array(maxInputBlocks);
   const nonWaterBlockIndices = new Int32Array(maxInputBlocks);
   const waterBlockIndices = new Int32Array(maxInputBlocks);
   let nonWaterCount = 0;
@@ -303,6 +306,17 @@ function prepareMeshData(
   let maxY = -Infinity;
   let maxZ = -Infinity;
 
+  for (let i = 0; i < maxInputBlocks && !factsVisibilityMasks; i += 1) {
+    const typeId = typeIds[i];
+    const type = typeNames[typeId];
+    if (!type || !allowed.has(type)) continue;
+    table.set(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2], typeId);
+    if ((i & (PROGRESS_EVERY - 1)) === 0) {
+      yield meshProgress(i, maxInputBlocks, "Indexing blocks");
+    }
+  }
+
+  const filterLabel = factsVisibilityMasks ? "Loading mesh facts" : "Filtering hidden blocks";
   for (let i = 0; i < maxInputBlocks; i += 1) {
     const typeId = typeIds[i];
     const type = typeNames[typeId];
@@ -310,28 +324,20 @@ function prepareMeshData(
     const x = positions[i * 3];
     const y = positions[i * 3 + 1];
     const z = positions[i * 3 + 2];
-    table.set(x, y, z, typeId);
     minX = Math.min(minX, x);
     minY = Math.min(minY, y);
     minZ = Math.min(minZ, z);
     maxX = Math.max(maxX, x);
     maxY = Math.max(maxY, y);
     maxZ = Math.max(maxZ, z);
-    if ((i & (PROGRESS_EVERY - 1)) === 0) {
-      postProgress(i, maxInputBlocks, "Indexing blocks");
+
+    let visibleFaceMask: number;
+    if (factsVisibilityMasks) {
+      visibleFaceMask = factsVisibilityMasks[i];
+    } else {
+      visibleFaceMask = computeVisibleFaceMask(x, y, z, typeId, table, materialOccluding);
+      visibleFaceMasks[i] = visibleFaceMask;
     }
-  }
-
-  for (let i = 0; i < maxInputBlocks; i += 1) {
-    const typeId = typeIds[i];
-    const type = typeNames[typeId];
-    if (!type || !allowed.has(type)) continue;
-    const x = positions[i * 3];
-    const y = positions[i * 3 + 1];
-    const z = positions[i * 3 + 2];
-
-    const visibleFaceMask = computeVisibleFaceMask(x, y, z, typeId, table, materialOccluding);
-    visibleFaceMasks[i] = visibleFaceMask;
     if (visibleFaceMask === 0) continue;
 
     if (type === WATER_BLOCK_ID) {
@@ -343,7 +349,7 @@ function prepareMeshData(
     }
 
     if ((i & (PROGRESS_EVERY - 1)) === 0) {
-      postProgress(i, maxInputBlocks, "Filtering hidden blocks");
+      yield meshProgress(i, maxInputBlocks, filterLabel);
     }
   }
 
@@ -377,89 +383,15 @@ function prepareMeshData(
   };
 }
 
-function prepareMeshDataFromFacts(
-  facts: VoxelMeshFacts,
-  allowedBlockIds: string[],
-): PreparedMeshData {
-  const allowed = new Set(allowedBlockIds);
-  const blocks = facts.blocks;
-  if (facts.visibilityMasks.length !== blocks.count) {
-    throw new Error("Mesh facts visibility masks do not match block count");
-  }
-
-  const nonWaterBlockIndices = new Int32Array(blocks.count);
-  const waterBlockIndices = new Int32Array(blocks.count);
-  let nonWaterCount = 0;
-  let waterCount = 0;
-  let minX = Infinity;
-  let minY = Infinity;
-  let minZ = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  let maxZ = -Infinity;
-
-  for (let i = 0; i < blocks.count; i += 1) {
-    const type = blocks.typeNames[blocks.typeIds[i]];
-    if (!type || !allowed.has(type)) continue;
-    const x = blocks.positions[i * 3];
-    const y = blocks.positions[i * 3 + 1];
-    const z = blocks.positions[i * 3 + 2];
-    minX = Math.min(minX, x);
-    minY = Math.min(minY, y);
-    minZ = Math.min(minZ, z);
-    maxX = Math.max(maxX, x);
-    maxY = Math.max(maxY, y);
-    maxZ = Math.max(maxZ, z);
-    if (facts.visibilityMasks[i] !== 0) {
-      if (type === WATER_BLOCK_ID) {
-        waterBlockIndices[waterCount] = i;
-        waterCount += 1;
-      } else {
-        nonWaterBlockIndices[nonWaterCount] = i;
-        nonWaterCount += 1;
-      }
-    }
-    if ((i & (PROGRESS_EVERY - 1)) === 0) {
-      postProgress(i, Math.max(1, blocks.count), "Loading mesh facts");
-    }
-  }
-
-  if (!Number.isFinite(minX)) {
-    minX = minY = minZ = 0;
-    maxX = maxY = maxZ = 0;
-  }
-
-  return {
-    allowed,
-    table: new SpatialBlockTable(0),
-    materialOccluding: new Uint8Array(0),
-    typeNames: blocks.typeNames,
-    blocks,
-    visibleFaceMasks: facts.visibilityMasks,
-    nonWaterBlockIndices,
-    nonWaterCount,
-    waterBlockIndices,
-    waterCount,
-    filteredBlockCount: nonWaterCount + waterCount,
-    maxInputBlocks: blocks.count,
-    minX,
-    minY,
-    minZ,
-    maxX,
-    maxY,
-    maxZ,
-    cx: (minX + maxX + 1) / 2,
-    cy: minY,
-    cz: (minZ + maxZ + 1) / 2,
-  };
-}
-
+// facts store one ambient occlusion byte per visible non-emissive face, in
+// face order, whether or not the face has a texture
 function appendStandardFaces(
   blockIdx: number,
   prepared: PreparedMeshData,
   faceTable: PreResolvedFaceTable,
   bucketList: [MeshBucket, MeshBucket, MeshBucket, MeshBucket],
   neighborhoodCache: NeighborhoodCache,
+  factsAmbientOcclusion: FactsAmbientOcclusion | null,
 ) {
   const { positions, typeIds } = prepared.blocks;
   const typeId = typeIds[blockIdx];
@@ -482,62 +414,22 @@ function appendStandardFaces(
     if ((visibleFaceMask & (1 << dIdx)) === 0) continue;
     const d = DIRS[dIdx];
     const faceIdx = baseFaceIdx + dIdx;
-    if (faceTable.valid[faceIdx] === 0) continue;
-
-    const bucket = bucketList[faceTable.bucketIndex[faceIdx]];
-    const tint = faceTable.tints[faceIdx]!;
-    const uv = faceTable.uvs[faceIdx]!;
-    const ao = faceTable.isEmissive[faceIdx] === 1
-      ? undefined
-      : computeFaceAOWithCache(d, neighborhoodCache);
-
-    appendQuad(
-      bucket,
-      d.quad(bx, by, bz),
-      d,
-      tint,
-      uv,
-      ao,
-    );
-  }
-}
-
-function appendStandardFacesFromFacts(
-  blockIdx: number,
-  prepared: PreparedMeshData,
-  faceTable: PreResolvedFaceTable,
-  bucketList: [MeshBucket, MeshBucket, MeshBucket, MeshBucket],
-  ambientOcclusion: Uint8Array,
-  ambientOcclusionCursor: { value: number },
-) {
-  const { positions, typeIds } = prepared.blocks;
-  const typeId = typeIds[blockIdx];
-  const x = positions[blockIdx * 3];
-  const y = positions[blockIdx * 3 + 1];
-  const z = positions[blockIdx * 3 + 2];
-  const bx = x - prepared.cx;
-  const by = y - prepared.cy;
-  const bz = z - prepared.cz;
-  const visibleFaceMask = prepared.visibleFaceMasks[blockIdx];
-  const baseFaceIdx = typeId * 6;
-
-  for (let dIdx = 0; dIdx < 6; dIdx += 1) {
-    if ((visibleFaceMask & (1 << dIdx)) === 0) continue;
-    const faceIdx = baseFaceIdx + dIdx;
+    const shaded = faceTable.isEmissive[faceIdx] === 0;
     let ao: readonly [number, number, number, number] | undefined;
-    if (faceTable.isEmissive[faceIdx] === 0) {
-      if (ambientOcclusionCursor.value >= ambientOcclusion.length) {
+    if (factsAmbientOcclusion && shaded) {
+      if (factsAmbientOcclusion.cursor >= factsAmbientOcclusion.bytes.length) {
         throw new Error("Mesh facts ambient occlusion data is truncated");
       }
-      ao = AMBIENT_OCCLUSION_BY_BYTE[ambientOcclusion[ambientOcclusionCursor.value]];
-      ambientOcclusionCursor.value += 1;
+      ao = AMBIENT_OCCLUSION_BY_BYTE[factsAmbientOcclusion.bytes[factsAmbientOcclusion.cursor]];
+      factsAmbientOcclusion.cursor += 1;
     }
     if (faceTable.valid[faceIdx] === 0) continue;
+    if (!factsAmbientOcclusion && shaded) ao = computeFaceAOWithCache(d, neighborhoodCache);
 
     appendQuad(
       bucketList[faceTable.bucketIndex[faceIdx]],
-      DIRS[dIdx].quad(bx, by, bz),
-      DIRS[dIdx],
+      d.quad(bx, by, bz),
+      d,
       faceTable.tints[faceIdx]!,
       faceTable.uvs[faceIdx]!,
       ao,
@@ -701,7 +593,7 @@ function appendMergedPlaneFaces(
   }
 }
 
-function buildWaterSurfaceBucket(prepared: PreparedMeshData): MeshBucket {
+function* buildWaterSurfaceBucket(prepared: PreparedMeshData): MeshSteps<MeshBucket> {
   const bucket = makeBucket({ repeatingUvs: true });
   const planes = new Map<string, { face: Face; plane: number; cells: Set<number> }>();
   if (!prepared.allowed.has(WATER_BLOCK_ID) || prepared.waterCount === 0) return bucket;
@@ -740,7 +632,7 @@ function buildWaterSurfaceBucket(prepared: PreparedMeshData): MeshBucket {
     }
 
     if ((i & (PROGRESS_EVERY - 1)) === 0) {
-      postProgress(i, Math.max(1, prepared.waterCount), "Meshing water");
+      yield meshProgress(i, Math.max(1, prepared.waterCount), "Meshing water");
     }
   }
 
@@ -750,21 +642,41 @@ function buildWaterSurfaceBucket(prepared: PreparedMeshData): MeshBucket {
     appendMergedPlaneFaces(bucket, plane.face, plane.plane, plane.cells, prepared);
     processedPlanes += 1;
     if ((processedPlanes & 31) === 0) {
-      postProgress(processedPlanes, totalPlanes, "Meshing water");
+      yield meshProgress(processedPlanes, totalPlanes, "Meshing water");
     }
   }
 
   return bucket;
 }
 
-export function buildMeshPayload(
-  blocks: TransferableVoxelBlocks,
+export function* buildMeshPayloadSteps(
+  blocks: PackedVoxelBlocks,
   allowedBlockIds: string[],
   blockLimit?: number,
   worldRegion?: WorldRegionMeshOptions,
-): VoxelMeshPayload {
+): MeshSteps<VoxelMeshPayload> {
   if (worldRegion) return buildCompactMeshPayload(blocks, allowedBlockIds, worldRegion);
-  const prepared = prepareMeshData(blocks, allowedBlockIds, blockLimit);
+  return yield* meshSteps(blocks, allowedBlockIds, blockLimit, null);
+}
+
+function* buildMeshPayloadFromFactsSteps(
+  facts: VoxelMeshFacts,
+  allowedBlockIds: string[],
+): MeshSteps<VoxelMeshPayload> {
+  const allowed = new Set(allowedBlockIds);
+  if (facts.blocks.typeNames.some((type) => !allowed.has(type))) {
+    return yield* buildMeshPayloadSteps(facts.blocks, allowedBlockIds);
+  }
+  return yield* meshSteps(facts.blocks, allowedBlockIds, undefined, facts);
+}
+
+function* meshSteps(
+  blocks: PackedVoxelBlocks,
+  allowedBlockIds: string[],
+  blockLimit: number | undefined,
+  facts: VoxelMeshFacts | null,
+): MeshSteps<VoxelMeshPayload> {
+  const prepared = yield* prepareMeshData(blocks, allowedBlockIds, blockLimit, facts?.visibilityMasks);
   const faceTable = buildFaceTable(prepared.typeNames, prepared.allowed);
   const opaque = makeBucket();
   const cutout = makeBucket();
@@ -785,17 +697,22 @@ export function buildMeshPayload(
     knownMask: 0,
     occludingMask: 0,
   };
+  const factsAmbientOcclusion = facts ? { bytes: facts.ambientOcclusion, cursor: 0 } : null;
+  const meshLabel = facts ? "Expanding mesh facts" : "Meshing blocks";
 
   for (let i = 0; i < prepared.nonWaterCount; i += 1) {
     const blockIdx = prepared.nonWaterBlockIndices[i];
-    appendStandardFaces(blockIdx, prepared, faceTable, bucketList, neighborhoodCache);
+    appendStandardFaces(blockIdx, prepared, faceTable, bucketList, neighborhoodCache, factsAmbientOcclusion);
     if ((i & (PROGRESS_EVERY - 1)) === 0) {
-      postProgress(i, Math.max(1, prepared.nonWaterCount), "Meshing blocks");
+      yield meshProgress(i, Math.max(1, prepared.nonWaterCount), meshLabel);
     }
   }
+  if (factsAmbientOcclusion && factsAmbientOcclusion.cursor !== factsAmbientOcclusion.bytes.length) {
+    throw new Error("Mesh facts ambient occlusion data has trailing bytes");
+  }
 
-  const water = buildWaterSurfaceBucket(prepared);
-  postProgress(prepared.filteredBlockCount, Math.max(1, prepared.filteredBlockCount), "Finalizing geometry");
+  const water = yield* buildWaterSurfaceBucket(prepared);
+  yield meshProgress(prepared.filteredBlockCount, Math.max(1, prepared.filteredBlockCount), "Finalizing geometry");
 
   return {
     opaque: serializeBucket(opaque),
@@ -808,56 +725,27 @@ export function buildMeshPayload(
   };
 }
 
+export function drainMeshSteps<T>(steps: MeshSteps<T>, onProgress?: (progress: BuildProgress) => void): T {
+  for (let step = steps.next(); ; step = steps.next()) {
+    if (step.done) return step.value;
+    onProgress?.(step.value);
+  }
+}
+
+export function buildMeshPayload(
+  blocks: PackedVoxelBlocks,
+  allowedBlockIds: string[],
+  blockLimit?: number,
+  worldRegion?: WorldRegionMeshOptions,
+): VoxelMeshPayload {
+  return drainMeshSteps(buildMeshPayloadSteps(blocks, allowedBlockIds, blockLimit, worldRegion));
+}
+
 export function buildMeshPayloadFromFacts(
   facts: VoxelMeshFacts,
   allowedBlockIds: string[],
 ): VoxelMeshPayload {
-  const allowed = new Set(allowedBlockIds);
-  if (facts.blocks.typeNames.some((type) => !allowed.has(type))) {
-    return buildMeshPayload(facts.blocks, allowedBlockIds);
-  }
-  const prepared = prepareMeshDataFromFacts(facts, allowedBlockIds);
-  const faceTable = buildFaceTable(prepared.typeNames, prepared.allowed);
-  const opaque = makeBucket();
-  const cutout = makeBucket();
-  const transparent = makeBucket();
-  const emissive = makeBucket();
-  const bucketList: [MeshBucket, MeshBucket, MeshBucket, MeshBucket] = [
-    opaque,
-    cutout,
-    transparent,
-    emissive,
-  ];
-  const ambientOcclusionCursor = { value: 0 };
-
-  for (let i = 0; i < prepared.nonWaterCount; i += 1) {
-    appendStandardFacesFromFacts(
-      prepared.nonWaterBlockIndices[i],
-      prepared,
-      faceTable,
-      bucketList,
-      facts.ambientOcclusion,
-      ambientOcclusionCursor,
-    );
-    if ((i & (PROGRESS_EVERY - 1)) === 0) {
-      postProgress(i, Math.max(1, prepared.nonWaterCount), "Expanding mesh facts");
-    }
-  }
-  if (ambientOcclusionCursor.value !== facts.ambientOcclusion.length) {
-    throw new Error("Mesh facts ambient occlusion data has trailing bytes");
-  }
-
-  const water = buildWaterSurfaceBucket(prepared);
-  postProgress(prepared.filteredBlockCount, Math.max(1, prepared.filteredBlockCount), "Finalizing geometry");
-  return {
-    opaque: serializeBucket(opaque),
-    cutout: serializeBucket(cutout),
-    transparent: serializeBucket(transparent),
-    water: serializeBucket(water),
-    emissive: serializeBucket(emissive),
-    bounds: serializeBounds(prepared),
-    filteredBlockCount: prepared.filteredBlockCount,
-  };
+  return drainMeshSteps(buildMeshPayloadFromFactsSteps(facts, allowedBlockIds));
 }
 
 function collectTransferables(payload: VoxelMeshPayload): Transferable[] {
@@ -889,28 +777,33 @@ function collectTransferables(payload: VoxelMeshPayload): Transferable[] {
   return transferables;
 }
 
-if (typeof self !== "undefined") {
-  workerScope.onmessage = (event: MessageEvent<WorkerRequest>) => {
+// the main thread imports this module for the mesher, so only a worker listens
+if ("WorkerGlobalScope" in globalThis) {
+  const workerScope = globalThis as unknown as {
+    postMessage(message: MeshWorkerResponse, transfer?: Transferable[]): void;
+    onmessage: ((event: MessageEvent<MeshWorkerRequest>) => void) | null;
+  };
+  const postProgress = (progress: BuildProgress) => workerScope.postMessage({ type: "progress", progress });
+  workerScope.onmessage = (event: MessageEvent<MeshWorkerRequest>) => {
     const message = event.data;
     if (!message) return;
 
     try {
-      const payload = message.type === "mesh-facts"
-        ? buildMeshPayloadFromFacts(message.facts, message.allowedBlockIds)
-        : buildMeshPayload(
+      const steps = message.type === "mesh-facts"
+        ? buildMeshPayloadFromFactsSteps(message.facts, message.allowedBlockIds)
+        : buildMeshPayloadSteps(
             message.blocks,
             message.allowedBlockIds,
             message.blockLimit,
             message.worldRegion,
           );
-      const response: WorkerResponse = { type: "complete", payload };
-      workerScope.postMessage?.(response, collectTransferables(payload));
+      const payload = drainMeshSteps(steps, postProgress);
+      workerScope.postMessage({ type: "complete", payload }, collectTransferables(payload));
     } catch (err) {
-      const response: WorkerResponse = {
+      workerScope.postMessage({
         type: "error",
         message: err instanceof Error ? err.message : "Mesh worker failed",
-      };
-      workerScope.postMessage?.(response);
+      });
     }
   };
 }
