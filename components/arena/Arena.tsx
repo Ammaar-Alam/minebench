@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ARENA_MESH_FACTS_MIN_BLOCKS,
   ArenaAction,
   ArenaBuildDeliveryClass,
   ArenaBuildRef,
@@ -15,19 +14,14 @@ import {
   VoteChoice,
 } from "@/lib/arena/types";
 import { readClientErrorResponse } from "@/lib/clientErrorResponse";
+import { fetchBuildVariant, makeTimeoutSignal } from "@/lib/arena/clientBuildFetch";
 import {
-  IncompleteBuildStreamError,
   packDeliveredBuild,
-  readBuildVariantPayload,
-  readBuildVariantStream,
-  type BuildVariantPayloadResult,
   type BuildStreamProgress,
   type BuildVariantStreamResponse,
 } from "@/lib/arena/clientBuildResponse";
-import {
-  voxelBuildBlockCount,
-  type RenderableVoxelBuild,
-} from "@/lib/voxel/packedBlocks";
+import { COMPACT_MESHES_ENABLED } from "@/lib/voxel/compactMeshes";
+import { voxelBuildBlockCount } from "@/lib/voxel/packedBlocks";
 import { isGridSize } from "@/lib/ai/limits";
 import { getPalette } from "@/lib/blocks/palettes";
 import { createVoxelMeshPayloadInWorker, type VoxelViewerBuildMetrics } from "@/lib/voxel/mesh";
@@ -46,15 +40,11 @@ import {
   getArenaBlockCountBucket,
   roundMetricMs,
 } from "@/lib/observability/arenaMetrics";
-import {
-  createBrowserPerformanceTrace,
-  type BrowserPerformanceTrace,
-} from "@/lib/observability/browserPerformance";
+import { createBrowserPerformanceTrace } from "@/lib/observability/browserPerformance";
 import {
   enqueueClientMetric,
   enqueueMatchupStageMetric,
   enqueueVoxelMetric,
-  normalizeDeliverySource,
 } from "@/lib/observability/clientMetrics";
 
 type ArenaState =
@@ -67,14 +57,6 @@ function modelRevealLabel(model: ArenaModelReveal | null | undefined): string | 
   return model.provider === "Stealth" ? `Stealth • ${model.displayName}` : model.displayName;
 }
 
-// Reading the binary artifact is opt-in per request, so turning this off is a
-// client deploy and needs no coordination with what storage holds.
-const BINARY_ARTIFACT_READS_ENABLED =
-  (process.env.NEXT_PUBLIC_ARENA_BINARY_ARTIFACT_READS_ENABLED ?? "").trim() === "1";
-// needs stored mesh artifacts or the browser has to make them
-const COMPACT_MESHES_ENABLED =
-  BINARY_ARTIFACT_READS_ENABLED &&
-  (process.env.NEXT_PUBLIC_ARENA_COMPACT_MESHES_ENABLED ?? "").trim() === "1";
 const MATCHUP_REQUEST_TIMEOUT_MS = Number.parseInt(
   process.env.NEXT_PUBLIC_ARENA_MATCHUP_REQUEST_TIMEOUT_MS ?? "12000",
   10,
@@ -103,9 +85,6 @@ const PREFETCH_INITIAL_MAX_BYTES = Number.parseInt(
   process.env.NEXT_PUBLIC_ARENA_PREFETCH_INITIAL_MAX_BYTES ?? "524288",
   10,
 );
-let snapshotStorageRedirectBlocked = false;
-let streamStorageRedirectBlocked = false;
-
 const matchupRequestModes = new Map<string, "random" | "forced">();
 function setMatchupRequestMode(id: string, mode: "random" | "forced") {
   if (matchupRequestModes.size > 200) {
@@ -242,113 +221,6 @@ async function submitArenaAction(matchupId: string, action: ArenaAction): Promis
   }
 }
 
-type BuildVariantResponse = BuildVariantStreamResponse;
-type BuildRequestPurpose = "visible" | "prefetch";
-type BuildTransport = "snapshot" | "stream-artifact" | "stream-live";
-
-type BuildDeliveryMetrics = {
-  trace: BrowserPerformanceTrace;
-  startStage: "preview_fetch_start" | "full_fetch_start";
-  purpose: BuildRequestPurpose;
-  transport: BuildTransport;
-};
-
-function startBuildDeliveryMetrics(
-  ref: ArenaBuildRef,
-  purpose: BuildRequestPurpose,
-  transport: BuildTransport,
-): BuildDeliveryMetrics {
-  const trace = createBrowserPerformanceTrace("build-delivery");
-  const startStage = ref.variant === "preview" ? "preview_fetch_start" : "full_fetch_start";
-  trace.mark(startStage);
-  return { trace, startStage, purpose, transport };
-}
-
-async function readMeasuredBuildVariantPayload(
-  response: Response,
-  metrics: BuildDeliveryMetrics,
-  ref: ArenaBuildRef,
-): Promise<BuildVariantPayloadResult> {
-  const result = await readBuildVariantPayload(response, {
-    fallbackIdentity: ref,
-    onStage(event) {
-      if (event.stage === "body_complete") metrics.trace.mark("body_complete");
-      if (event.stage === "inflate_complete") metrics.trace.mark("inflate_complete");
-      if (
-        event.stage === "binary_decode_complete" ||
-        event.stage === "mesh_facts_decode_complete" ||
-        event.stage === "mesh_decode_complete" ||
-        event.stage === "json_decode_complete"
-      ) {
-        metrics.trace.mark(event.stage);
-        metrics.trace.mark("decode_complete");
-      }
-    },
-  });
-  metrics.trace.mark("payload_ready");
-  return result;
-}
-
-function reportBuildDeliveryMetrics(opts: {
-  metrics: BuildDeliveryMetrics;
-  ref: ArenaBuildRef;
-  response: Response;
-  requestedFormat: "mbq3" | "mbf1" | "v4" | "json" | "ndjson";
-  servedFormat: "mesh" | "mesh-facts" | "binary" | "json" | "ndjson";
-  payload: BuildVariantResponse;
-  bodyBytes: number | null;
-  compressed: boolean;
-}) {
-  const { metrics } = opts;
-  const source = normalizeDeliverySource(opts.response);
-  const blockCount = voxelBuildBlockCount(opts.payload.voxelBuild);
-  const blockCountBucket = getArenaBlockCountBucket(blockCount);
-  const totalMs =
-    metrics.trace.measure("total", metrics.startStage, "payload_ready") ?? 0;
-  const optimized =
-    (((opts.requestedFormat === "mbq3" || opts.requestedFormat === "mbf1") &&
-      opts.servedFormat ===
-        (blockCount >= ARENA_MESH_FACTS_MIN_BLOCKS
-          ? opts.requestedFormat === "mbq3"
-            ? "mesh"
-            : "mesh-facts"
-          : "binary")) ||
-      (opts.requestedFormat === "v4" && opts.servedFormat === "binary")) &&
-    (source === "artifact" || source === "artifact-redirect");
-  const headersMs = roundMetricMs(
-    metrics.trace.measure("headers", metrics.startStage, "headers_received"),
-  );
-  const bodyMs = roundMetricMs(
-    metrics.trace.measure("body", "headers_received", "body_complete"),
-  );
-  const inflateMs = roundMetricMs(
-    metrics.trace.measure("inflate", "body_complete", "inflate_complete"),
-  );
-  const decodeMs = roundMetricMs(
-    metrics.trace.measure("decode", "inflate_complete", "decode_complete"),
-  );
-
-  enqueueClientMetric({
-    kind: "delivery",
-    surface: "arena",
-    purpose: metrics.purpose,
-    variant: opts.ref.variant,
-    transport: metrics.transport,
-    requestedFormat: opts.requestedFormat,
-    servedFormat: opts.servedFormat,
-    delivery_source: source,
-    blockCountBucket,
-    compressed: opts.compressed,
-    optimized,
-    headersMs,
-    bodyMs,
-    inflateMs,
-    decodeMs,
-    totalMs: roundMetricMs(totalMs),
-    bodyBytes: opts.bodyBytes,
-  });
-}
-
 function reportBuildRenderMetrics(
   variant: ArenaBuildVariant,
   metrics: VoxelViewerBuildMetrics,
@@ -356,22 +228,6 @@ function reportBuildRenderMetrics(
   enqueueVoxelMetric("arena", variant, metrics);
 }
 
-type FetchBuildVariantStreamOptions = {
-  signal?: AbortSignal;
-  onProgress?: (build: ArenaMatchup["a"]["build"], progress: BuildStreamProgress) => void;
-  allowSnapshotFallback?: boolean;
-  allowLiveFallback?: boolean;
-  purpose?: BuildRequestPurpose;
-};
-
-const SNAPSHOT_FETCH_TIMEOUT_MS = Number.parseInt(
-  process.env.NEXT_PUBLIC_ARENA_SNAPSHOT_TIMEOUT_MS ?? "12000",
-  10,
-);
-const STREAM_REQUEST_TIMEOUT_MS = Number.parseInt(
-  process.env.NEXT_PUBLIC_ARENA_STREAM_REQUEST_TIMEOUT_MS ?? "12000",
-  10,
-);
 const INITIAL_RETRIEVAL_OVERLAY_DELAY_MS = Number.parseInt(
   process.env.NEXT_PUBLIC_ARENA_INITIAL_RETRIEVAL_OVERLAY_DELAY_MS ?? "420",
   10,
@@ -437,7 +293,7 @@ type CachedHydratedBuild = {
 type FullBuildPrefetch = {
   matchupId: string;
   controller: AbortController;
-  promise: Promise<BuildVariantResponse> | null;
+  promise: Promise<BuildVariantStreamResponse> | null;
   progress: BuildStreamProgress | null;
   listeners: Set<(progress: BuildStreamProgress) => void>;
 };
@@ -447,346 +303,6 @@ type AutoFullHydrationRetry = {
   nextRetryAt: number;
   exhausted?: boolean;
 };
-
-type TimeoutSignal = {
-  signal: AbortSignal;
-  cleanup: () => void;
-};
-
-function makeTimeoutSignal(
-  parentSignal: AbortSignal | undefined,
-  timeoutMs: number,
-): TimeoutSignal {
-  const controller = new AbortController();
-  const abortFromParent = () => controller.abort();
-  if (parentSignal) {
-    if (parentSignal.aborted) {
-      controller.abort();
-    } else {
-      parentSignal.addEventListener("abort", abortFromParent, { once: true });
-    }
-  }
-
-  const timer =
-    Number.isFinite(timeoutMs) && timeoutMs > 0
-      ? window.setTimeout(() => controller.abort(), timeoutMs)
-      : null;
-
-  return {
-    signal: controller.signal,
-    cleanup: () => {
-      if (timer != null) window.clearTimeout(timer);
-      if (parentSignal) parentSignal.removeEventListener("abort", abortFromParent);
-    },
-  };
-}
-
-function isAbortError(err: unknown): boolean {
-  return err instanceof Error && err.name === "AbortError";
-}
-
-class BuildRetryAfterError extends Error {
-  retryAfterMs: number;
-
-  constructor(message: string, retryAfterMs: number) {
-    super(message);
-    this.name = "BuildRetryAfterError";
-    this.retryAfterMs = retryAfterMs;
-  }
-}
-
-function readRetryAfterMs(res: Response, fallbackMs: number): number {
-  const raw = res.headers.get("Retry-After")?.trim();
-  if (!raw) return fallbackMs;
-  const seconds = Number.parseFloat(raw);
-  if (Number.isFinite(seconds) && seconds >= 0) {
-    return Math.max(250, Math.min(5000, seconds * 1000));
-  }
-  const dateMs = Date.parse(raw);
-  if (Number.isFinite(dateMs)) {
-    return Math.max(250, Math.min(5000, dateMs - Date.now()));
-  }
-  return fallbackMs;
-}
-
-async function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-  await new Promise<void>((resolve, reject) => {
-    let timer: number | null = null;
-    let cleanup = () => {};
-    const onAbort = () => {
-      cleanup();
-      reject(new DOMException("Aborted", "AbortError"));
-    };
-    cleanup = () => {
-      if (timer != null) window.clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-    };
-    timer = window.setTimeout(() => {
-      cleanup();
-      resolve();
-    }, Math.max(0, ms));
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
-function shouldRetrySnapshotWithoutRedirect(status: number): boolean {
-  // 429 and 503 mean back off or stream
-  return [400, 403, 404, 500, 502, 504].includes(status);
-}
-
-function markStorageRedirectBlocked(kind: "snapshot" | "stream") {
-  if (kind === "snapshot") {
-    if (snapshotStorageRedirectBlocked) return;
-    snapshotStorageRedirectBlocked = true;
-  } else {
-    if (streamStorageRedirectBlocked) return;
-    streamStorageRedirectBlocked = true;
-  }
-  trackEvent("arena_storage_redirect_blocked", { kind });
-}
-
-async function fetchBuildVariantSnapshot(
-  ref: ArenaBuildRef,
-  signal?: AbortSignal,
-  timeoutMs = SNAPSHOT_FETCH_TIMEOUT_MS,
-  opts?: {
-    redirect?: boolean;
-    purpose?: BuildRequestPurpose;
-    metrics?: BuildDeliveryMetrics;
-    blocksOnly?: boolean;
-  },
-): Promise<BuildVariantResponse> {
-  const url = new URL(`/api/arena/builds/${encodeURIComponent(ref.buildId)}`, window.location.origin);
-  url.searchParams.set("variant", ref.variant);
-  if (ref.checksum) url.searchParams.set("checksum", ref.checksum);
-  const allowRedirect = opts?.redirect !== false && !snapshotStorageRedirectBlocked;
-  if (!allowRedirect) url.searchParams.set("redirect", "0");
-  const requestedFormat = BINARY_ARTIFACT_READS_ENABLED
-    ? ref.variant === "full" && !opts?.blocksOnly
-      ? COMPACT_MESHES_ENABLED
-        ? "mbq3"
-        : "mbf1"
-      : "v4"
-    : "json";
-  if (requestedFormat !== "json") url.searchParams.set("format", requestedFormat);
-  const ownsMetrics = opts?.metrics == null;
-  const metrics =
-    opts?.metrics ??
-    startBuildDeliveryMetrics(ref, opts?.purpose ?? "visible", "snapshot");
-  const timed = makeTimeoutSignal(signal, timeoutMs);
-  try {
-    let res: Response;
-    try {
-      res = await fetch(url, {
-        method: "GET",
-        credentials: "same-origin",
-        signal: timed.signal,
-        redirect: "follow",
-      });
-      metrics.trace.mark("headers_received");
-    } catch (err: unknown) {
-      if (allowRedirect && !isAbortError(err)) {
-        markStorageRedirectBlocked("snapshot");
-        return await fetchBuildVariantSnapshot(ref, signal, timeoutMs, {
-          redirect: false,
-          purpose: opts?.purpose,
-          metrics,
-          blocksOnly: opts?.blocksOnly,
-        });
-      }
-      throw err;
-    }
-    if (!res.ok) {
-      if (allowRedirect && shouldRetrySnapshotWithoutRedirect(res.status)) {
-        return await fetchBuildVariantSnapshot(ref, signal, timeoutMs, {
-          redirect: false,
-          purpose: opts?.purpose,
-          metrics,
-          blocksOnly: opts?.blocksOnly,
-        });
-      }
-      const message = await readClientErrorResponse(res, "Couldn't load build");
-      throw new Error(message);
-    }
-    const result = await readMeasuredBuildVariantPayload(res, metrics, ref);
-    reportBuildDeliveryMetrics({
-      metrics,
-      ref,
-      response: res,
-      requestedFormat,
-      servedFormat: result.servedFormat,
-      payload: result.payload,
-      bodyBytes: result.bodyBytes,
-      compressed:
-        result.compressed || /\bgzip\b/i.test(res.headers.get("content-encoding") ?? ""),
-    });
-    return result.payload;
-  } finally {
-    timed.cleanup();
-    if (ownsMetrics) metrics.trace.clear();
-  }
-}
-
-async function fetchLaneBlocks(lane: ArenaMatchupLane): Promise<RenderableVoxelBuild> {
-  if (!lane.buildRef) throw new Error("Couldn't load build");
-  const payload = await fetchBuildVariantSnapshot(lane.buildRef, undefined, SNAPSHOT_FETCH_TIMEOUT_MS, {
-    blocksOnly: true,
-  });
-  if (!payload.voxelBuild) throw new Error("Couldn't load build");
-  return payload.voxelBuild;
-}
-
-async function fetchBuildVariantStreamOnce(
-  ref: ArenaBuildRef,
-  useArtifact: boolean,
-  opts?: FetchBuildVariantStreamOptions,
-): Promise<BuildVariantResponse> {
-  const metrics = startBuildDeliveryMetrics(
-    ref,
-    opts?.purpose ?? "visible",
-    useArtifact ? "stream-artifact" : "stream-live",
-  );
-  try {
-    return await fetchBuildVariantStreamOnceWithMetrics(ref, useArtifact, metrics, opts);
-  } finally {
-    metrics.trace.clear();
-  }
-}
-
-async function fetchBuildVariantStreamOnceWithMetrics(
-  ref: ArenaBuildRef,
-  useArtifact: boolean,
-  metrics: BuildDeliveryMetrics,
-  opts?: FetchBuildVariantStreamOptions,
-): Promise<BuildVariantResponse> {
-  const url = new URL(
-    `/api/arena/builds/${encodeURIComponent(ref.buildId)}/stream`,
-    window.location.origin,
-  );
-  url.searchParams.set("variant", ref.variant);
-  if (ref.checksum) url.searchParams.set("checksum", ref.checksum);
-  if (!useArtifact) url.searchParams.set("artifact", "0");
-
-  const requestTimed = makeTimeoutSignal(opts?.signal, STREAM_REQUEST_TIMEOUT_MS);
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: "GET",
-      credentials: "same-origin",
-      signal: requestTimed.signal,
-    });
-    metrics.trace.mark("headers_received");
-  } catch (error) {
-    if (useArtifact && !isAbortError(error)) markStorageRedirectBlocked("stream");
-    throw error;
-  } finally {
-    requestTimed.cleanup();
-  }
-  if (!res.ok) {
-    const retryAfterMs = readRetryAfterMs(res, 1000);
-    const message = await readClientErrorResponse(res, "Couldn't load build");
-    if (useArtifact && ref.variant === "full" && res.status === 503) {
-      throw new BuildRetryAfterError(message, retryAfterMs);
-    }
-    throw new Error(message);
-  }
-
-  const contentType = res.headers.get("content-type") ?? "";
-  if (!res.body || !contentType.includes("application/x-ndjson")) {
-    const result = await readMeasuredBuildVariantPayload(res, metrics, ref);
-    reportBuildDeliveryMetrics({
-      metrics,
-      ref,
-      response: res,
-      requestedFormat: "ndjson",
-      servedFormat: result.servedFormat,
-      payload: result.payload,
-      bodyBytes: result.bodyBytes,
-      compressed:
-        result.compressed || /\bgzip\b/i.test(res.headers.get("content-encoding") ?? ""),
-    });
-    return result.payload;
-  }
-
-  try {
-    const payload = await readBuildVariantStream(res, {
-      signal: opts?.signal,
-      onProgress: opts?.onProgress,
-      onStage(stage) {
-        if (stage === "body_complete") {
-          metrics.trace.mark("body_complete");
-          // Stream decompression and decoding happen incrementally while the body arrives.
-          metrics.trace.mark("inflate_complete");
-        } else {
-          metrics.trace.mark("decode_complete");
-        }
-      },
-    });
-    metrics.trace.mark("payload_ready");
-    const contentLength = Number.parseInt(res.headers.get("content-length") ?? "", 10);
-    reportBuildDeliveryMetrics({
-      metrics,
-      ref,
-      response: res,
-      requestedFormat: "ndjson",
-      servedFormat: "ndjson",
-      payload,
-      bodyBytes: Number.isFinite(contentLength) && contentLength >= 0 ? contentLength : null,
-      compressed: /\bgzip\b/i.test(res.headers.get("content-encoding") ?? ""),
-    });
-    return payload;
-  } catch (error) {
-    if (
-      error instanceof IncompleteBuildStreamError &&
-      opts?.allowSnapshotFallback !== false
-    ) {
-      return fetchBuildVariantSnapshot(ref, opts?.signal, SNAPSHOT_FETCH_TIMEOUT_MS, {
-        purpose: opts?.purpose,
-      });
-    }
-    throw error;
-  }
-}
-
-async function fetchBuildVariantStream(
-  ref: ArenaBuildRef,
-  opts?: FetchBuildVariantStreamOptions,
-): Promise<BuildVariantResponse> {
-  let lastError: unknown = null;
-  const attempts: Array<() => Promise<BuildVariantResponse>> = [];
-  if (!streamStorageRedirectBlocked) {
-    attempts.push(() => fetchBuildVariantStreamOnce(ref, true, opts));
-  }
-  if (ref.variant === "full" && opts?.allowLiveFallback !== false) {
-    attempts.push(() => fetchBuildVariantStreamOnce(ref, false, opts));
-  }
-  if (opts?.allowSnapshotFallback !== false) {
-    attempts.push(() =>
-      fetchBuildVariantSnapshot(ref, opts?.signal, SNAPSHOT_FETCH_TIMEOUT_MS, {
-        purpose: opts?.purpose,
-      }),
-    );
-  }
-
-  for (const attempt of attempts) {
-    try {
-      return await attempt();
-    } catch (err: unknown) {
-      if (err instanceof Error && err.name === "AbortError" && opts?.signal?.aborted) {
-        throw err;
-      }
-      if (err instanceof BuildRetryAfterError) {
-        lastError = err;
-        await sleepWithSignal(err.retryAfterMs, opts?.signal);
-        continue;
-      }
-      lastError = err;
-    }
-  }
-
-  throw (lastError instanceof Error ? lastError : new Error("Failed to retrieve build"));
-}
 
 function withHydratedBuild(
   matchup: ArenaMatchup,
@@ -961,16 +477,6 @@ function getHydrationDeliveryClass(
   target: "initial" | "full",
 ): ArenaBuildDeliveryClass | undefined {
   return target === "initial" ? getInitialDeliveryClass(hints) : hints?.deliveryClass;
-}
-
-function shouldHydrateViaSnapshot(
-  deliveryClass: ArenaBuildDeliveryClass | undefined,
-): boolean {
-  // A stream-class build is only too large for a whole-body fetch as JSON. The
-  // binary encoding puts it well under the cap, so when the client can read it
-  // the snapshot path is the faster route for every class.
-  if (BINARY_ARTIFACT_READS_ENABLED) return true;
-  return deliveryClass === "snapshot" || deliveryClass === "inline";
 }
 
 function getExpectedBlocksForLane(lane: ArenaMatchup["a"] | ArenaMatchup["b"]): number | undefined {
@@ -1915,7 +1421,6 @@ export function Arena() {
       }, INITIAL_RETRIEVAL_OVERLAY_DELAY_MS);
     }
 
-    const deliveryClass = getHydrationDeliveryClass(lane.buildLoadHints, target);
     const PROGRESS_UI_MIN_MS = target === "full" ? 300 : 90;
     let lastProgressUiAt = 0;
 
@@ -1947,7 +1452,7 @@ export function Arena() {
     let unsubscribePrefetchProgress: (() => void) | null = null;
     try {
       const hydrationStartedAt = performance.now();
-      let payload: BuildVariantResponse;
+      let payload: BuildVariantStreamResponse;
       const prefetchKey = target === "full" ? getHydratedBuildCacheKey(ref) : null;
       const prefetchEntry = prefetchKey ? fullBuildPrefetchRef.current.get(prefetchKey) ?? null : null;
       const prefetched = prefetchEntry?.promise ?? null;
@@ -1965,28 +1470,11 @@ export function Arena() {
         };
         payload = await prefetched;
       } else {
-        // stream classes stay on stream paths
-        const allowSnapshotFallback = shouldHydrateViaSnapshot(deliveryClass);
-        const allowLiveFallback = deliveryClass !== "stream-artifact";
-        if (shouldHydrateViaSnapshot(deliveryClass)) {
-          try {
-            payload = await fetchBuildVariantSnapshot(ref, effectiveSignal);
-          } catch {
-            payload = await fetchBuildVariantStream(ref, {
-              signal: effectiveSignal,
-              onProgress: applyProgressiveBuild,
-              allowSnapshotFallback,
-              allowLiveFallback,
-            });
-          }
-        } else {
-          payload = await fetchBuildVariantStream(ref, {
-            signal: effectiveSignal,
-            onProgress: applyProgressiveBuild,
-            allowSnapshotFallback,
-            allowLiveFallback,
-          });
-        }
+        payload = await fetchBuildVariant(ref, {
+          surface: "arena",
+          signal: effectiveSignal,
+          onProgress: applyProgressiveBuild,
+        });
       }
       const hydrationMs = performance.now() - hydrationStartedAt;
       const resolvedRef: ArenaBuildRef = {
@@ -2150,28 +1638,12 @@ export function Arena() {
       };
 
       const promise = (async () => {
-        const deliveryClass = getHydrationDeliveryClass(lane.buildLoadHints, "full");
-        const allowSnapshotFallback = shouldHydrateViaSnapshot(deliveryClass);
-        const allowLiveFallback = deliveryClass !== "stream-artifact";
-        const payload = shouldHydrateViaSnapshot(deliveryClass)
-          ? await fetchBuildVariantSnapshot(ref, controller.signal, SNAPSHOT_FETCH_TIMEOUT_MS, {
-              purpose: "prefetch",
-            }).catch(() =>
-              fetchBuildVariantStream(ref, {
-                signal: controller.signal,
-                allowSnapshotFallback,
-                allowLiveFallback,
-                purpose: "prefetch",
-                onProgress: (_build, progress) => emitPrefetchProgress(progress),
-              }),
-            )
-          : await fetchBuildVariantStream(ref, {
-              signal: controller.signal,
-              allowSnapshotFallback,
-              allowLiveFallback,
-              purpose: "prefetch",
-              onProgress: (_build, progress) => emitPrefetchProgress(progress),
-            });
+        const payload = await fetchBuildVariant(ref, {
+          surface: "arena",
+          signal: controller.signal,
+          purpose: "prefetch",
+          onProgress: (_build, progress) => emitPrefetchProgress(progress),
+        });
         const resolvedRef: ArenaBuildRef = {
           buildId: payload.buildId === ref.buildId ? payload.buildId : ref.buildId,
           variant: payload.variant ?? ref.variant,
@@ -2189,7 +1661,6 @@ export function Arena() {
         cacheHydratedBuild(resolvedRef, entry);
 
         const blockCount = voxelBuildBlockCount(payload.voxelBuild);
-        const { gridSize } = matchupValue[side];
         if (!payload.voxelBuild.mesh && blockCount > 0 && blockCount <= ARENA_PREMESH_MAX_BLOCK_COUNT) {
           const warmKey = getArenaPremeshedMeshKey(matchupValue.id, side, "full");
           if (!premeshedFullMeshRef.current.has(warmKey)) {
@@ -2206,9 +1677,7 @@ export function Arena() {
                 {
                   signal: warmController.signal,
                   blockLimit: blockCount,
-                  ...(COMPACT_MESHES_ENABLED
-                    ? { worldRegion: { size: { x: gridSize, y: gridSize, z: gridSize } } }
-                    : {}),
+                  compact: COMPACT_MESHES_ENABLED,
                 },
               );
               return meshPayload;
@@ -3098,7 +2567,6 @@ export function Arena() {
                 palette={matchup?.a.palette === "advanced" ? "advanced" : "simple"}
                 expectedBlockCount={matchup ? getExpectedBlocksForLane(matchup.a) : undefined}
                 meshCacheKey={matchup ? getLaneMeshCacheKey(matchup.a) : null}
-                compactMesh={COMPACT_MESHES_ENABLED}
                 getPremeshedPayloadPromise={
                   matchup
                     ? () => getLanePremeshedPayloadPromise(matchup.id, "a", matchup.a)
@@ -3135,7 +2603,6 @@ export function Arena() {
                 viewerSize="arena"
                 jsonBytes={matchup?.a.buildLoadHints?.fullEstimatedBytes}
                 enableBuildExport={Boolean(matchup?.a.build && !laneNeedsFullA)}
-                loadExportBuild={matchup ? () => fetchLaneBlocks(matchup.a) : undefined}
                 exportLabel={matchup?.a.model?.displayName ?? "build-a"}
                 exportPrompt={promptText}
                 actions={
@@ -3170,7 +2637,6 @@ export function Arena() {
                 palette={matchup?.b.palette === "advanced" ? "advanced" : "simple"}
                 expectedBlockCount={matchup ? getExpectedBlocksForLane(matchup.b) : undefined}
                 meshCacheKey={matchup ? getLaneMeshCacheKey(matchup.b) : null}
-                compactMesh={COMPACT_MESHES_ENABLED}
                 getPremeshedPayloadPromise={
                   matchup
                     ? () => getLanePremeshedPayloadPromise(matchup.id, "b", matchup.b)
@@ -3207,7 +2673,6 @@ export function Arena() {
                 viewerSize="arena"
                 jsonBytes={matchup?.b.buildLoadHints?.fullEstimatedBytes}
                 enableBuildExport={Boolean(matchup?.b.build && !laneNeedsFullB)}
-                loadExportBuild={matchup ? () => fetchLaneBlocks(matchup.b) : undefined}
                 exportLabel={matchup?.b.model?.displayName ?? "build-b"}
                 exportPrompt={promptText}
                 actions={

@@ -4,23 +4,14 @@ import dynamic from "next/dynamic";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { readClientErrorResponse } from "@/lib/clientErrorResponse";
 import type {
   ModelDetailStats,
   ModelOpponentBreakdown,
   ModelPromptBreakdown,
 } from "@/lib/arena/stats";
-import type {
-  ArenaBuildRef,
-  ArenaBuildVariant,
-} from "@/lib/arena/types";
-import {
-  IncompleteBuildStreamError,
-  readBuildVariantPayload,
-  readBuildVariantStream,
-  type BuildStreamProgress,
-  type BuildVariantStreamResponse,
-} from "@/lib/arena/clientBuildResponse";
+import type { ArenaBuildVariant } from "@/lib/arena/types";
+import { fetchBuildVariant } from "@/lib/arena/clientBuildFetch";
+import type { BuildVariantStreamResponse } from "@/lib/arena/clientBuildResponse";
 import {
   VoxelLoadingHud,
   formatVoxelLoadingMessage,
@@ -41,10 +32,7 @@ import {
   voxelBuildBlockCount,
   type RenderableVoxelBuild,
 } from "@/lib/voxel/packedBlocks";
-import {
-  enqueueDeliveryMetric,
-  enqueueVoxelMetric,
-} from "@/lib/observability/clientMetrics";
+import { enqueueVoxelMetric } from "@/lib/observability/clientMetrics";
 import { ModelLateralNav, PromptLateralNav } from "@/components/leaderboard/LateralNav";
 import {
   SandboxGifExportButton,
@@ -66,14 +54,6 @@ const CHART_PAD_TOP = 16;
 const CHART_PAD_BOTTOM = 34;
 const INITIAL_VISIBLE_OPPONENTS = 8;
 const INITIAL_VISIBLE_PROMPTS = 8;
-const SNAPSHOT_FETCH_TIMEOUT_MS = Number.parseInt(
-  process.env.NEXT_PUBLIC_ARENA_SNAPSHOT_TIMEOUT_MS ?? "12000",
-  10,
-);
-const STREAM_REQUEST_TIMEOUT_MS = Number.parseInt(
-  process.env.NEXT_PUBLIC_ARENA_STREAM_REQUEST_TIMEOUT_MS ?? "12000",
-  10,
-);
 const BUILD_LOAD_DEBOUNCE_MS = Number.parseInt(
   process.env.NEXT_PUBLIC_MODEL_DETAIL_BUILD_LOAD_DEBOUNCE_MS ?? "250",
   10,
@@ -90,41 +70,6 @@ const BUILD_CACHE_MAX_ENTRIES = Number.parseInt(
   process.env.NEXT_PUBLIC_MODEL_DETAIL_BUILD_CACHE_MAX_ENTRIES ?? "8",
   10,
 );
-let snapshotStorageRedirectBlocked = false;
-
-type TimeoutSignal = {
-  signal: AbortSignal;
-  cleanup: () => void;
-};
-
-function makeTimeoutSignal(
-  parentSignal: AbortSignal | undefined,
-  timeoutMs: number,
-): TimeoutSignal {
-  const controller = new AbortController();
-  const abortFromParent = () => controller.abort();
-  if (parentSignal) {
-    if (parentSignal.aborted) {
-      controller.abort();
-    } else {
-      parentSignal.addEventListener("abort", abortFromParent, { once: true });
-    }
-  }
-
-  const timer =
-    Number.isFinite(timeoutMs) && timeoutMs > 0
-      ? window.setTimeout(() => controller.abort(), timeoutMs)
-      : null;
-
-  return {
-    signal: controller.signal,
-    cleanup: () => {
-      if (timer != null) window.clearTimeout(timer);
-      if (parentSignal) parentSignal.removeEventListener("abort", abortFromParent);
-    },
-  };
-}
-
 type CurvePoint = { x: number; y: number; value: number };
 type LoadedPromptBuild = {
   buildId: string;
@@ -137,18 +82,6 @@ type LoadedPromptBuild = {
   blockCount: number;
 };
 
-type BuildVariantResponse = BuildVariantStreamResponse;
-
-type FetchBuildVariantStreamOptions = {
-  signal?: AbortSignal;
-  allowLiveFallback?: boolean;
-  onProgress?: (
-    build: RenderableVoxelBuild,
-    progress: BuildStreamProgress,
-    meta: { serverValidated: boolean },
-  ) => void;
-};
-
 const LazyVoxelViewer = dynamic(
   () => import("@/components/voxel/VoxelViewer").then((mod) => mod.VoxelViewer),
   { ssr: false },
@@ -157,15 +90,6 @@ const LazyVoxelViewer = dynamic(
 function buildCacheKey(buildId: string, variant: ArenaBuildVariant) {
   return `${buildId}:${variant}`;
 }
-
-function isAbortError(err: unknown): boolean {
-  return err instanceof Error && err.name === "AbortError";
-}
-
-function shouldRetrySnapshotWithoutRedirect(status: number): boolean {
-  return [400, 403, 404, 500, 502, 504].includes(status);
-}
-
 
 function rememberLoadedBuild(
   current: Record<string, LoadedPromptBuild>,
@@ -184,170 +108,6 @@ function rememberLoadedBuild(
     if (oldest) delete next[oldest];
   }
   return next;
-}
-
-async function fetchBuildVariantSnapshot(
-  ref: ArenaBuildRef,
-  signal?: AbortSignal,
-  timeoutMs = SNAPSHOT_FETCH_TIMEOUT_MS,
-  opts?: { redirect?: boolean },
-): Promise<BuildVariantResponse> {
-  const url = new URL(`/api/arena/builds/${encodeURIComponent(ref.buildId)}`, window.location.origin);
-  url.searchParams.set("variant", ref.variant);
-  url.searchParams.set("format", "v4");
-  if (ref.checksum) url.searchParams.set("checksum", ref.checksum);
-  const allowRedirect = opts?.redirect !== false && !snapshotStorageRedirectBlocked;
-  if (!allowRedirect) url.searchParams.set("redirect", "0");
-  const timed = makeTimeoutSignal(signal, timeoutMs);
-  const startedAt = performance.now();
-  try {
-    let res: Response;
-    try {
-      res = await fetch(url, {
-        method: "GET",
-        headers: { accept: "application/octet-stream, application/json;q=0.9" },
-        credentials: "same-origin",
-        signal: timed.signal,
-        redirect: "follow",
-      });
-    } catch (err: unknown) {
-      if (allowRedirect && !isAbortError(err)) {
-        snapshotStorageRedirectBlocked = true;
-        return fetchBuildVariantSnapshot(ref, signal, timeoutMs, { redirect: false });
-      }
-      throw err;
-    }
-    if (!res.ok) {
-      if (allowRedirect && shouldRetrySnapshotWithoutRedirect(res.status)) {
-        return fetchBuildVariantSnapshot(ref, signal, timeoutMs, { redirect: false });
-      }
-      throw new Error(await readClientErrorResponse(res, "Failed to load build"));
-    }
-    try {
-      const result = await readBuildVariantPayload(res, { fallbackIdentity: ref });
-      const totalMs = performance.now() - startedAt;
-      enqueueDeliveryMetric({
-        surface: "leaderboard",
-        variant: ref.variant,
-        transport: "snapshot",
-        requestedFormat: "v4",
-        servedFormat: result.servedFormat,
-        response: res,
-        blockCount: voxelBuildBlockCount(result.payload.voxelBuild),
-        totalMs,
-        bodyBytes: result.bodyBytes,
-        compressed: result.compressed,
-      });
-      return result.payload;
-    } catch (err: unknown) {
-      if (allowRedirect && !isAbortError(err)) {
-        snapshotStorageRedirectBlocked = true;
-        return fetchBuildVariantSnapshot(ref, signal, timeoutMs, { redirect: false });
-      }
-      throw err;
-    }
-  } finally {
-    timed.cleanup();
-  }
-}
-
-async function fetchBuildVariantStreamOnce(
-  ref: ArenaBuildRef,
-  useArtifact: boolean,
-  opts?: FetchBuildVariantStreamOptions,
-): Promise<BuildVariantResponse> {
-  const url = new URL(
-    `/api/arena/builds/${encodeURIComponent(ref.buildId)}/stream`,
-    window.location.origin,
-  );
-  url.searchParams.set("variant", ref.variant);
-  if (ref.checksum) url.searchParams.set("checksum", ref.checksum);
-  if (!useArtifact) url.searchParams.set("artifact", "0");
-
-  const requestTimed = makeTimeoutSignal(opts?.signal, STREAM_REQUEST_TIMEOUT_MS);
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: "GET",
-      credentials: "same-origin",
-      signal: requestTimed.signal,
-    });
-  } finally {
-    requestTimed.cleanup();
-  }
-  if (!res.ok) throw new Error(await readClientErrorResponse(res, "Failed to load build"));
-
-  const contentType = res.headers.get("content-type") ?? "";
-  if (!res.body || !contentType.includes("application/x-ndjson")) {
-    const result = await readBuildVariantPayload(res, { fallbackIdentity: ref });
-    enqueueDeliveryMetric({
-      surface: "leaderboard",
-      variant: ref.variant,
-      transport: useArtifact ? "stream-artifact" : "stream-live",
-      requestedFormat: "ndjson",
-      servedFormat: result.servedFormat,
-      response: res,
-      blockCount: voxelBuildBlockCount(result.payload.voxelBuild),
-      totalMs: null,
-      bodyBytes: result.bodyBytes,
-      compressed: result.compressed,
-    });
-    return result.payload;
-  }
-
-  try {
-    const startedAt = performance.now();
-    const payload = await readBuildVariantStream(res, {
-      signal: opts?.signal,
-      onProgress: opts?.onProgress,
-    });
-    enqueueDeliveryMetric({
-      surface: "leaderboard",
-      variant: ref.variant,
-      transport: useArtifact ? "stream-artifact" : "stream-live",
-      requestedFormat: "ndjson",
-      servedFormat: "ndjson",
-      response: res,
-      blockCount: voxelBuildBlockCount(payload.voxelBuild),
-      totalMs: performance.now() - startedAt,
-      bodyBytes: null,
-      compressed: res.headers.get("content-encoding")?.includes("gzip") || false,
-    });
-    return payload;
-  } catch (error) {
-    if (error instanceof IncompleteBuildStreamError) {
-      return fetchBuildVariantSnapshot(ref, opts?.signal);
-    }
-    throw error;
-  }
-}
-
-async function fetchBuildVariantStream(
-  ref: ArenaBuildRef,
-  opts?: FetchBuildVariantStreamOptions,
-): Promise<BuildVariantResponse> {
-  let lastError: unknown = null;
-  const attempts: Array<() => Promise<BuildVariantResponse>> = [
-    () => fetchBuildVariantSnapshot(ref, opts?.signal),
-    () => fetchBuildVariantStreamOnce(ref, true, opts),
-    ...(opts?.allowLiveFallback
-      ? [() => fetchBuildVariantStreamOnce(ref, false, opts)]
-      : []),
-    () => fetchBuildVariantSnapshot(ref, opts?.signal, SNAPSHOT_FETCH_TIMEOUT_MS * 2),
-  ];
-
-  for (const attempt of attempts) {
-    try {
-      return await attempt();
-    } catch (err: unknown) {
-      if (err instanceof Error && err.name === "AbortError" && opts?.signal?.aborted) {
-        throw err;
-      }
-      lastError = err;
-    }
-  }
-
-  throw (lastError instanceof Error ? lastError : new Error("Failed to retrieve build"));
 }
 
 function clamp01(value: number) {
@@ -1340,7 +1100,7 @@ export function ModelDetail({ data }: { data: ModelDetailStats }) {
     let fullTimer: ReturnType<typeof setTimeout> | null = null;
     const largeBuild = activeBuildMeta.blockCount >= LARGE_BUILD_PREVIEW_BLOCKS;
 
-    const storePayload = (payload: BuildVariantResponse) => {
+    const storePayload = (payload: BuildVariantStreamResponse) => {
       const receivedBlockCount = voxelBuildBlockCount(payload.voxelBuild);
       const loadedBuild: LoadedPromptBuild = {
         buildId: activeBuildId,
@@ -1362,15 +1122,15 @@ export function ModelDetail({ data }: { data: ModelDetailStats }) {
 
     const loadVariant = async (variant: ArenaBuildVariant) => {
       if (getCachedBuild(variant)) return null;
-      const payload = await fetchBuildVariantStream(
+      const payload = await fetchBuildVariant(
         {
           buildId: activeBuildId,
           variant,
           checksum: activeBuildMeta.checksum,
         },
         {
+          surface: "leaderboard",
           signal: controller.signal,
-          allowLiveFallback: !largeBuild && variant === "full",
           onProgress: (progressiveBuild, progress) => {
             if (activeRequestRef.current !== requestId) return;
             setActiveBuildProgress({

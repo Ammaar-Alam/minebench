@@ -11,6 +11,7 @@ import {
   type VoxelMeshStrategy,
   type VoxelViewerBuildMetrics,
 } from "@/lib/voxel/mesh";
+import { COMPACT_MESHES_ENABLED } from "@/lib/voxel/compactMeshes";
 import type { VoxelGroup, VoxelMeshPayload } from "@/lib/voxel/meshTypes";
 import {
   voxelBuildBlockCount,
@@ -40,8 +41,7 @@ type ViewerProps = {
   palette: "simple" | "advanced";
   expectedBlockCount?: number;
   meshCacheKey?: string | null;
-  // set to draw merged surfaces
-  compactGridSize?: number;
+  compactMesh?: boolean;
   getPremeshedPayloadPromise?: () => Promise<VoxelMeshPayload> | null;
   onPremeshedPayloadConsumed?: (promise: Promise<VoxelMeshPayload>) => void;
   autoRotate?: boolean;
@@ -252,7 +252,6 @@ function computeBuildBounds(
 type BuildIdentity = {
   palette: "simple" | "advanced";
   blocksRef: object | null;
-  meshCacheKey: string | null;
 };
 
 function sameIdentity(a: BuildIdentity | null, b: BuildIdentity | null): boolean {
@@ -260,8 +259,7 @@ function sameIdentity(a: BuildIdentity | null, b: BuildIdentity | null): boolean
   if (!a || !b) return false;
   return (
     a.palette === b.palette &&
-    a.blocksRef === b.blocksRef &&
-    a.meshCacheKey === b.meshCacheKey
+    a.blocksRef === b.blocksRef
   );
 }
 
@@ -385,7 +383,10 @@ function collectRevealGeometries(group: THREE.Group): RevealGeometry[] {
     if (!(child instanceof THREE.Mesh)) return;
     const geo = child.geometry;
     if (!(geo instanceof THREE.BufferGeometry)) return;
-    const total = geo.getIndex()?.count ?? geo.getAttribute("position")?.count ?? 0;
+    const total =
+      geo instanceof THREE.InstancedBufferGeometry
+        ? geo.instanceCount
+        : geo.getIndex()?.count ?? geo.getAttribute("position")?.count ?? 0;
     if (total <= 0) return;
     geometries.push({ geo, total });
   });
@@ -395,8 +396,11 @@ function collectRevealGeometries(group: THREE.Group): RevealGeometry[] {
 function applyRevealFraction(geometries: RevealGeometry[], fraction: number) {
   const clamped = THREE.MathUtils.clamp(fraction, 0, 1);
   for (const g of geometries) {
-    const count = Math.floor((g.total * clamped) / 3) * 3;
-    g.geo.setDrawRange(0, count);
+    if (g.geo instanceof THREE.InstancedBufferGeometry) {
+      g.geo.instanceCount = Math.ceil(g.total * clamped);
+    } else {
+      g.geo.setDrawRange(0, Math.floor((g.total * clamped) / 3) * 3);
+    }
   }
 }
 
@@ -406,7 +410,7 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
     palette,
     expectedBlockCount,
     meshCacheKey,
-    compactGridSize,
+    compactMesh = COMPACT_MESHES_ENABLED,
     getPremeshedPayloadPromise,
     onPremeshedPayloadConsumed,
     autoRotate,
@@ -470,7 +474,7 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
     animateIn: boolean;
     expectedBlockCount: number | null;
     meshCacheKey: string | null;
-    compactGridSize: number | undefined;
+    compactMesh: boolean;
     getPremeshedPayloadPromise: (() => Promise<VoxelMeshPayload> | null) | null;
     onPremeshedPayloadConsumed: ((promise: Promise<VoxelMeshPayload>) => void) | null;
   }>({
@@ -480,7 +484,7 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
     animateIn: Boolean(animateIn),
     expectedBlockCount: normalizeExpectedBlockCount(expectedBlockCount),
     meshCacheKey: meshCacheKey?.trim() || null,
-    compactGridSize,
+    compactMesh,
     getPremeshedPayloadPromise: getPremeshedPayloadPromise ?? null,
     onPremeshedPayloadConsumed: onPremeshedPayloadConsumed ?? null,
   });
@@ -491,7 +495,7 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
     animateIn: Boolean(animateIn),
     expectedBlockCount: normalizeExpectedBlockCount(expectedBlockCount),
     meshCacheKey: meshCacheKey?.trim() || null,
-    compactGridSize,
+    compactMesh,
     getPremeshedPayloadPromise: getPremeshedPayloadPromise ?? null,
     onPremeshedPayloadConsumed: onPremeshedPayloadConsumed ?? null,
   };
@@ -617,7 +621,6 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
       ? {
           palette: latest.palette,
           blocksRef: voxelBuildBlocksRef(latest.voxelBuild),
-          meshCacheKey: latest.meshCacheKey ?? null,
         }
       : null;
 
@@ -708,7 +711,6 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
     const buildSnapshot = latest.voxelBuild;
     const expectedSnapshot = latest.expectedBlockCount;
     const meshCacheKeySnapshot = latest.meshCacheKey;
-    const compactGridSizeSnapshot = latest.compactGridSize;
     const buildTrace = createBrowserPerformanceTrace("voxel-build");
     buildTrace.mark("mesh_queued");
     let meshStarted = false;
@@ -750,9 +752,7 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
           signal: controller.signal,
           blockLimit,
           cacheKey: meshCacheKeySnapshot,
-          ...(compactGridSizeSnapshot
-            ? { worldRegion: { size: { x: compactGridSizeSnapshot, y: compactGridSizeSnapshot, z: compactGridSizeSnapshot } } }
-            : {}),
+          compact: latest.compactMesh,
           premeshedPayloadPromise,
           onPremeshedPayloadConsumed: latest.onPremeshedPayloadConsumed ?? undefined,
           yieldAfterMs: computeBuildYieldAfterMs(blockLimit),
@@ -1422,7 +1422,6 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
       ? {
           palette,
           blocksRef: voxelBuildBlocksRef(voxelBuild),
-          meshCacheKey: meshCacheKey ?? null,
         }
       : null;
     const activeIdentity = activeJobRef.current.identity;
@@ -1437,7 +1436,6 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
     animateIn,
     palette,
     expectedBlockCount,
-    meshCacheKey,
     requestBuild,
   ]);
 

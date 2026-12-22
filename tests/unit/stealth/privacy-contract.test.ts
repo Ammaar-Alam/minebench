@@ -40,11 +40,12 @@ const serverDeliveryTelemetry = arenaBuildRoute.slice(
 );
 assert.doesNotMatch(serverDeliveryTelemetry, /buildId|checksum|requestedBuildId|clientBuildId/);
 
-const arenaClient = read("components/arena/Arena.tsx");
-const clientDeliveryTelemetry = arenaClient.slice(
-  arenaClient.indexOf("function reportBuildDeliveryMetrics"),
-  arenaClient.indexOf("type FetchBuildVariantStreamOptions"),
+const buildFetch = read("lib/arena/clientBuildFetch.ts");
+const clientDeliveryTelemetry = buildFetch.slice(
+  buildFetch.indexOf("const report = ("),
+  buildFetch.indexOf("async readPayload("),
 );
+assert.match(clientDeliveryTelemetry, /enqueueDeliveryMetric/);
 assert.doesNotMatch(clientDeliveryTelemetry, /buildId|checksum|requestedBuildId|clientBuildId/);
 assert.match(read("app/api/arena/matchup/route.ts"), /cache: privateAccessOnly \? "no-store"/);
 

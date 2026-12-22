@@ -63,6 +63,8 @@ type CreateVoxelGroupAsyncOpts = {
   premeshedPayloadPromise?: Promise<VoxelMeshPayload> | null;
   onPremeshedPayloadConsumed?: (promise: Promise<VoxelMeshPayload>) => void;
   worldRegion?: WorldRegionMeshOptions;
+  // merged surfaces, which the explorer's block lights cannot read
+  compact?: boolean;
 };
 
 const LOCAL_MESH_MAX_BLOCKS = Number.parseInt(
@@ -281,11 +283,11 @@ function deserializeBounds(bounds: SerializedBuildBounds) {
 
 function getUsableMeshFacts(
   build: RenderableVoxelBuild,
-  blockLimit?: number,
+  opts?: CreateVoxelGroupAsyncOpts,
 ): VoxelMeshFacts | null {
   const facts = build.meshFacts;
-  if (!facts) return null;
-  return blockLimit == null || blockLimit >= facts.blocks.count ? facts : null;
+  if (!facts || opts?.worldRegion || opts?.compact) return null;
+  return opts?.blockLimit == null || opts.blockLimit >= facts.blocks.count ? facts : null;
 }
 
 export function createVoxelGroupFromMeshPayload(
@@ -323,7 +325,8 @@ export async function createVoxelMeshPayloadInWorker(
   palette: BlockDefinition[],
   opts?: CreateVoxelGroupAsyncOpts,
 ): Promise<{ payload: VoxelMeshPayload; cacheStatus: VoxelMeshCacheStatus }> {
-  const cacheKey = opts?.worldRegion ? undefined : opts?.cacheKey?.trim();
+  const buildKey = opts?.worldRegion ? undefined : opts?.cacheKey?.trim();
+  const cacheKey = buildKey && opts?.compact ? `${buildKey}:compact` : buildKey;
   if (cacheKey) {
     const cached = await getCachedMeshPayload(cacheKey);
     if (cached) return { payload: cached, cacheStatus: "hit" };
@@ -403,9 +406,7 @@ export async function createVoxelMeshPayloadInWorker(
     }
     opts?.signal?.addEventListener("abort", onAbort, { once: true });
 
-    const usableMeshFacts = opts?.worldRegion
-      ? null
-      : getUsableMeshFacts(build, opts?.blockLimit);
+    const usableMeshFacts = getUsableMeshFacts(build, opts);
     if (usableMeshFacts) {
       const facts = copyVoxelMeshFacts(usableMeshFacts);
       const request: MeshWorkerRequest = {
@@ -439,6 +440,7 @@ export async function createVoxelMeshPayloadInWorker(
         ? {}
         : { blockLimit: Math.min(blocks.count, opts?.blockLimit ?? Number.POSITIVE_INFINITY) }),
       ...(worldRegion ? { worldRegion } : {}),
+      compact: opts?.compact,
     };
     const transferables: Transferable[] = [
       blocks.positions.buffer as ArrayBuffer,
@@ -483,6 +485,7 @@ async function createVoxelGroupAsyncLocal(
     palette.map((entry) => entry.id),
     opts?.blockLimit,
     opts?.worldRegion,
+    opts?.compact,
   );
   let step = steps.next();
   while (!step.done) {
@@ -569,7 +572,7 @@ export async function createVoxelGroupAsync(
   }
 
   try {
-    const workerStrategy: VoxelMeshStrategy = !opts?.worldRegion && getUsableMeshFacts(build, blockLimit)
+    const workerStrategy: VoxelMeshStrategy = getUsableMeshFacts(build, { ...opts, blockLimit })
       ? "worker-facts"
       : "worker";
     opts?.onStage?.({ stage: "mesh_started", strategy: workerStrategy });
@@ -597,7 +600,8 @@ export async function createVoxelGroupAsync(
       build,
       palette,
       atlasTexture,
-      opts,
+      // compact meshing cannot yield, so a large build would freeze the page here
+      { ...opts, compact: false },
       "worker-fallback",
     );
     opts?.onStage?.({

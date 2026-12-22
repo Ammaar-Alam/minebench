@@ -24,7 +24,7 @@ import {
   type CornerOffset,
   type Direction,
 } from "@/lib/voxel/ambientOcclusion";
-import { buildCompactMeshPayload } from "@/lib/voxel/worldMeshSource";
+import { buildCompactMeshPayload, packedBlocksExtent } from "@/lib/voxel/worldMeshSource";
 import type { WorldRegionMeshOptions } from "@/lib/voxel/worldRegionMesh";
 
 export type BuildProgress = {
@@ -40,6 +40,7 @@ export type MeshWorkerRequest =
       allowedBlockIds: string[];
       blockLimit?: number;
       worldRegion?: WorldRegionMeshOptions;
+      compact?: boolean;
     }
   | {
       type: "mesh-facts";
@@ -597,8 +598,16 @@ export function* buildMeshPayloadSteps(
   allowedBlockIds: string[],
   blockLimit?: number,
   worldRegion?: WorldRegionMeshOptions,
+  compact?: boolean,
 ): MeshSteps<VoxelMeshPayload> {
   if (worldRegion) return buildCompactMeshPayload(blocks, allowedBlockIds, worldRegion);
+  if (compact) {
+    try {
+      return buildCompactMeshPayload(blocks, allowedBlockIds, { size: packedBlocksExtent(blocks) });
+    } catch {
+      // previews can hold repeated or misplaced blocks, which only the bucketed mesh can draw
+    }
+  }
   return yield* meshSteps(blocks, allowedBlockIds, blockLimit, null);
 }
 
@@ -680,8 +689,9 @@ export function buildMeshPayload(
   allowedBlockIds: string[],
   blockLimit?: number,
   worldRegion?: WorldRegionMeshOptions,
+  compact?: boolean,
 ): VoxelMeshPayload {
-  return drainMeshSteps(buildMeshPayloadSteps(blocks, allowedBlockIds, blockLimit, worldRegion));
+  return drainMeshSteps(buildMeshPayloadSteps(blocks, allowedBlockIds, blockLimit, worldRegion, compact));
 }
 
 export function buildMeshPayloadFromFacts(
@@ -739,6 +749,7 @@ if ("WorkerGlobalScope" in globalThis) {
             message.allowedBlockIds,
             message.blockLimit,
             message.worldRegion,
+            message.compact,
           );
       const payload = drainMeshSteps(steps, postProgress);
       workerScope.postMessage({ type: "complete", payload }, collectTransferables(payload));

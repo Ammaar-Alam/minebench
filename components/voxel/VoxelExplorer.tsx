@@ -8,11 +8,8 @@ import { Lensflare, LensflareElement } from "three/examples/jsm/objects/Lensflar
 import { BloomPass } from "three/examples/jsm/postprocessing/BloomPass.js";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import { CopyShader } from "three/examples/jsm/shaders/CopyShader.js";
-import {
-  readBuildVariantPayload,
-  readBuildVariantStream,
-  type BuildVariantStreamResponse,
-} from "@/lib/arena/clientBuildResponse";
+import { fetchBuildVariant } from "@/lib/arena/clientBuildFetch";
+import { readBuildVariantPayload } from "@/lib/arena/clientBuildResponse";
 import { readClientErrorResponse } from "@/lib/clientErrorResponse";
 import { getPalette } from "@/lib/blocks/palettes";
 import { VOXEL_VIEWER_WEBGL_ERROR } from "@/lib/voxel/errors";
@@ -109,29 +106,6 @@ function loadAtlasTexture(): Promise<THREE.Texture> {
   return promise;
 }
 
-async function fetchStreamBuild(
-  buildId: string,
-  signal: AbortSignal,
-): Promise<BuildVariantStreamResponse> {
-  const url = new URL(
-    `/api/arena/builds/${encodeURIComponent(buildId)}/stream`,
-    window.location.origin,
-  );
-  url.searchParams.set("variant", "full");
-  const response = await fetch(url, { signal });
-  if (!response.ok) {
-    throw new Error(await readClientErrorResponse(response, "Failed to load build"));
-  }
-  if ((response.headers.get("content-type") ?? "").includes("application/x-ndjson")) {
-    return readBuildVariantStream(response, { signal });
-  }
-  return (
-    await readBuildVariantPayload(response, {
-      fallbackIdentity: { buildId, variant: "full", checksum: null },
-    })
-  ).payload;
-}
-
 async function fetchExplorerBuild(buildId: string, signal: AbortSignal): Promise<LoadedBuild> {
   const target = parseExplorerBuildId(buildId);
   if (target.source === "gallery") {
@@ -150,25 +124,10 @@ async function fetchExplorerBuild(buildId: string, signal: AbortSignal): Promise
     return { checksum: payload.checksum, palette: "advanced", voxelBuild: payload.voxelBuild };
   }
 
-  const url = new URL(
-    `/api/arena/builds/${encodeURIComponent(target.id)}`,
-    window.location.origin,
+  const payload = await fetchBuildVariant(
+    { buildId: target.id, variant: "full", checksum: null },
+    { signal, blocksOnly: true },
   );
-  url.searchParams.set("variant", "full");
-  url.searchParams.set("format", "mbf1");
-  const response = await fetch(url, { signal });
-  let payload: BuildVariantStreamResponse;
-  if (response.ok) {
-    payload = (
-      await readBuildVariantPayload(response, {
-        fallbackIdentity: { buildId, variant: "full", checksum: null },
-      })
-    ).payload;
-  } else if (response.status === 503) {
-    payload = await fetchStreamBuild(target.id, signal);
-  } else {
-    throw new Error(await readClientErrorResponse(response, "Failed to load build"));
-  }
   // arena prompts may use either palette, and advanced covers both
   return { checksum: payload.checksum, palette: "advanced", voxelBuild: payload.voxelBuild };
 }
@@ -1635,28 +1594,32 @@ function ExplorerScene({
 }
 
 function useExplorerBuild(buildId: string, initialBuild?: VoxelExplorerBuild) {
-  const [build, setBuild] = useState<LoadedBuild | null>(
-    buildId === initialBuild?.id ? initialBuild : null,
-  );
+  const openedBuild = buildId === initialBuild?.id ? initialBuild : null;
+  const loadBlocks = openedBuild?.voxelBuild.loadBlocks;
+  const [build, setBuild] = useState<LoadedBuild | null>(loadBlocks ? null : openedBuild);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    if (buildId === initialBuild?.id) {
-      setBuild(initialBuild);
-      setError(null);
+    setError(null);
+    if (openedBuild && !loadBlocks) {
+      setBuild(openedBuild);
       return;
     }
     const controller = new AbortController();
     setBuild(null);
-    setError(null);
-    void fetchExplorerBuild(buildId, controller.signal).then(
-      setBuild,
+    const load = openedBuild && loadBlocks
+      ? loadBlocks().then((voxelBuild) => ({ ...openedBuild, voxelBuild }))
+      : fetchExplorerBuild(buildId, controller.signal);
+    void load.then(
+      (loaded) => {
+        if (!controller.signal.aborted) setBuild(loaded);
+      },
       (loadError: unknown) => {
-        if (loadError instanceof DOMException && loadError.name === "AbortError") return;
+        if (controller.signal.aborted) return;
         setError(loadError instanceof Error ? loadError.message : "Failed to load build");
       },
     );
     return () => controller.abort();
-  }, [buildId, initialBuild]);
+  }, [buildId, openedBuild, loadBlocks]);
   return { build, error };
 }
 

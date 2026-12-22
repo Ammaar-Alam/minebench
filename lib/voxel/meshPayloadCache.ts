@@ -72,27 +72,10 @@ function openDb(): Promise<IDBDatabase> {
   return dbPromise;
 }
 
-function estimateSerializedBucketBytes(
-  bucket: VoxelMeshPayload["opaque"] | VoxelMeshPayload["cutout"] | VoxelMeshPayload["transparent"] | VoxelMeshPayload["water"] | VoxelMeshPayload["emissive"],
-): number {
-  if (!bucket) return 0;
-  return (
-    bucket.positions.byteLength +
-    bucket.normals.byteLength +
-    bucket.uvs.byteLength +
-    bucket.colors.byteLength +
-    bucket.indices.byteLength
-  );
-}
-
-function estimatePayloadBytes(payload: VoxelMeshPayload): number {
-  return (
-    estimateSerializedBucketBytes(payload.opaque) +
-    estimateSerializedBucketBytes(payload.cutout) +
-    estimateSerializedBucketBytes(payload.transparent) +
-    estimateSerializedBucketBytes(payload.water) +
-    estimateSerializedBucketBytes(payload.emissive)
-  );
+function estimatePayloadBytes(value: unknown): number {
+  if (ArrayBuffer.isView(value)) return value.byteLength;
+  if (!value || typeof value !== "object") return 0;
+  return Object.values(value).reduce<number>((sum, part) => sum + estimatePayloadBytes(part), 0);
 }
 
 async function prune(db: IDBDatabase): Promise<void> {

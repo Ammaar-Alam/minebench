@@ -110,7 +110,7 @@ export function enqueueDeliveryMetric(params: {
   purpose?: "visible" | "prefetch";
   variant: ArenaBuildVariant;
   transport: "snapshot" | "stream-artifact" | "stream-live";
-  requestedFormat: "mbf1" | "v4" | "json" | "ndjson";
+  requestedFormat: "mbq3" | "mbf1" | "v4" | "ndjson";
   servedFormat: "mesh" | "mesh-facts" | "binary" | "json" | "ndjson";
   response: Response;
   blockCount: number;
@@ -130,11 +130,13 @@ export function enqueueDeliveryMetric(params: {
   ).toLowerCase();
   const isGzip = encoding.includes("gzip");
   const compressed = Boolean(params.compressed || isGzip);
+  const largeBuildFormat = { mbq3: "mesh", mbf1: "mesh-facts", v4: "binary", ndjson: null }[
+    params.requestedFormat
+  ];
   const optimized =
-    ((params.requestedFormat === "mbf1" &&
-      params.servedFormat ===
-        (params.blockCount >= ARENA_MESH_FACTS_MIN_BLOCKS ? "mesh-facts" : "binary")) ||
-      (params.requestedFormat === "v4" && params.servedFormat === "binary")) &&
+    largeBuildFormat !== null &&
+    params.servedFormat ===
+      (params.blockCount >= ARENA_MESH_FACTS_MIN_BLOCKS ? largeBuildFormat : "binary") &&
     (source === "artifact" || source === "artifact-redirect");
   enqueueClientMetric({
     kind: "delivery",

@@ -92,7 +92,6 @@ function formatStats(stats: VoxelBuildExportStats) {
 
 export function VoxelBuildExportButton({
   build,
-  loadBuild,
   palette,
   fileLabel,
   promptText,
@@ -149,7 +148,7 @@ export function VoxelBuildExportButton({
     setStatus({ type: "working", requestId, format, stage: "Preparing" });
     setMenuOpen(false);
 
-    const source = build.mesh && loadBuild ? await loadBuild().catch(() => null) : build;
+    const source = build.loadBlocks ? await build.loadBlocks().catch(() => null) : build;
     // closed or restarted meanwhile
     if (workerRef.current !== worker) return;
     if (!source) {

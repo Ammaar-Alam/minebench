@@ -109,6 +109,7 @@ export function JudgeRenderHarness() {
           ref={viewerRef}
           voxelBuild={pending.build}
           palette={pending.palette}
+          compactMesh={false}
           autoRotate={false}
           showControls={false}
           onBuildReadyChange={(ready) => {
