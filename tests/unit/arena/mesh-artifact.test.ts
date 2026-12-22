@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { prepareArenaBuildFromBuild } from "../../../lib/arena/buildArtifacts";
+import { encodeMeshSnapshotArtifact } from "../../../lib/arena/buildSnapshotArtifacts";
+import type { VoxelBlock } from "../../../lib/voxel/types";
+import { getPalette } from "../../../lib/blocks/palettes";
+import { decodeMeshArtifact, encodeMeshArtifact } from "../../../lib/voxel/meshArtifact";
+import { packVoxelBlocks } from "../../../lib/voxel/packedBlocks";
+import { encodeWorldMeshPayload } from "../../../lib/voxel/worldMesh";
+import { buildCompactMeshPayload } from "../../../lib/voxel/worldMeshSource";
+
+function cube(size: number, keep: (x: number, y: number, z: number) => boolean): VoxelBlock[] {
+  const blocks: VoxelBlock[] = [];
+  for (let x = 0; x < size; x += 1) {
+    for (let y = 0; y < size; y += 1) {
+      for (let z = 0; z < size; z += 1) {
+        if (keep(x, y, z)) blocks.push({ x, y, z, type: "stone" });
+      }
+    }
+  }
+  return blocks;
+}
+
+function meshOf(blocks: VoxelBlock[]) {
+  const prepared = prepareArenaBuildFromBuild(
+    {
+      id: "mesh-build",
+      gridSize: 64,
+      palette: "simple",
+      blockCount: blocks.length,
+      voxelByteSize: null,
+      voxelCompressedByteSize: null,
+      voxelSha256: null,
+      voxelData: null,
+      voxelStorageBucket: null,
+      voxelStoragePath: null,
+      voxelStorageEncoding: null,
+    },
+    { version: "1.0", blocks },
+  );
+  const payload = decodeMeshArtifact(encodeMeshSnapshotArtifact(prepared));
+  let faces = 0;
+  for (const quads of [payload.worldQuads!.opaque, ...(payload.worldQuads!.surfaces ?? []).map((page) => page.quads)]) {
+    for (let offset = 0; offset < (quads?.length ?? 0); offset += 4) {
+      faces += (quads![offset + 1]! & 1023) * ((quads![offset + 1]! >>> 10) & 1023);
+    }
+  }
+  return { faces, blockCount: payload.filteredBlockCount, hintCount: prepared.hints.fullBlockCount };
+}
+
+const solid = meshOf(cube(8, () => true));
+assert.equal(solid.faces, 6 * 64, "a solid cube must only draw its outside");
+assert.equal(solid.blockCount, 8 ** 3 - 6 ** 3);
+assert.equal(solid.blockCount, solid.hintCount, "clients compare the mesh count with the stored hints");
+
+const inRoom = (value: number) => value >= 3 && value <= 4;
+const hollow = meshOf(cube(8, (x, y, z) => !(inRoom(x) && inRoom(y) && inRoom(z))));
+assert.equal(hollow.faces, 6 * 64 + 6 * 4, "the walls of a sealed room must be kept");
+
+const types = ["stone", "dirt", "glass", "water", "oak_leaves", "glowstone", "oak_planks"];
+const mixed = cube(24, (x, y, z) => (x * 7 + y * 13 + z * 29) % 5 !== 0 || y < 4)
+  .map((block) => ({ ...block, type: types[(block.x * 3 + block.y * 5 + block.z * 11) % types.length]! }));
+const payload = buildCompactMeshPayload(
+  packVoxelBlocks(mixed),
+  getPalette("advanced").map((block) => block.id),
+  { size: { x: 256, y: 256, z: 256 } },
+);
+for (const name of ["cutout", "transparent", "water", "emissive"] as const) {
+  assert.ok(payload.worldQuads![name]?.length, `the fixture must cover ${name}`);
+}
+assert.ok(payload.worldQuads!.surfaces?.length);
+const encoded = encodeMeshArtifact(payload);
+assert.deepEqual(
+  encodeWorldMeshPayload(decodeMeshArtifact(encoded)),
+  encodeWorldMeshPayload(payload),
+  "the artifact must restore the mesh exactly",
+);
+assert.throws(() => decodeMeshArtifact(encoded.slice(0, -1)), /body length mismatch/);
+
+console.log("mesh artifact checks passed");

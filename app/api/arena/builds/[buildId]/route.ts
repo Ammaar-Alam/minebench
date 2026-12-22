@@ -127,10 +127,15 @@ function parseVariant(value: string | null): ArenaBuildVariant {
   return value === "preview" ? "preview" : "full";
 }
 
+// these formats carry no build identity, so stored bytes can be sent as they are
+function isMeshArtifact(format: ArenaSnapshotArtifactFormat): boolean {
+  return format === "mesh" || format === "mesh-facts";
+}
+
 function servedFormatForArtifact(
   format: ArenaSnapshotArtifactFormat,
 ): ArenaBuildMetricObservation["servedFormat"] {
-  if (format === "mesh-facts") return "mesh-facts";
+  if (format === "mesh" || format === "mesh-facts") return format;
   return format === "binary" ? "binary" : "json";
 }
 
@@ -139,6 +144,9 @@ function isOptimizedFormatDelivered(
   served: ArenaBuildMetricObservation["servedFormat"],
   meshFactsExpected: boolean,
 ): boolean {
+  if (requested === "mbq3") {
+    return served === (meshFactsExpected ? "mesh" : "binary");
+  }
   if (requested === "mbf1") {
     return served === (meshFactsExpected ? "mesh-facts" : "binary");
   }
@@ -300,14 +308,18 @@ export async function GET(
   const stages: Partial<Record<ArenaBuildMetricStage, number>> = {};
   const url = new URL(request.url);
   const variant = parseVariant(url.searchParams.get("variant"));
-  const meshFactsFormatRequested = url.searchParams.get("format") === "mbf1";
+  const meshFormatRequested = url.searchParams.get("format") === "mbq3";
+  const meshFactsFormatRequested =
+    meshFormatRequested || url.searchParams.get("format") === "mbf1";
   const binaryFormatRequested =
     meshFactsFormatRequested || url.searchParams.get("format") === "v4";
   const shouldGzip = acceptsGzip(request);
   let observation: ArenaBuildDeliveryObservation = {
     access: "public",
     variant,
-    requestedFormat: meshFactsFormatRequested
+    requestedFormat: meshFormatRequested
+      ? "mbq3"
+      : meshFactsFormatRequested
       ? "mbf1"
       : binaryFormatRequested
         ? "v4"
@@ -523,13 +535,12 @@ export async function GET(
   // pushing the client onto a stream fallback it does not need.
   const artifactFormats: ArenaSnapshotArtifactFormat[] =
     binaryArtifactRequested
-      ? fullUsesStreamDelivery
-        ? meshFactsArtifactRequested
-          ? ["mesh-facts", "binary"]
-          : ["binary"]
-        : meshFactsArtifactRequested
-          ? ["mesh-facts", "binary", "json"]
-          : ["binary", "json"]
+      ? [
+          ...(meshFormatRequested && meshFactsArtifactRequested ? (["mesh"] as const) : []),
+          ...(meshFactsArtifactRequested ? (["mesh-facts"] as const) : []),
+          "binary",
+          ...(fullUsesStreamDelivery ? [] : (["json"] as const)),
+        ]
       : ["json"];
   let servedArtifactFormat: ArenaSnapshotArtifactFormat = "json";
 
@@ -638,7 +649,7 @@ export async function GET(
                     signal,
                     format,
                     cache: buildAccess ? "no-store" : "default",
-                    preserveCompression: format === "mesh-facts" && shouldGzip,
+                    preserveCompression: isMeshArtifact(format) && shouldGzip,
                     metrics: fetchMetrics,
                   }),
                 SNAPSHOT_ARTIFACT_FETCH_TIMEOUT_MS,
@@ -682,7 +693,7 @@ export async function GET(
       if (artifactBytes) {
         timing.add("artifact_hit", artifactFetchMs);
         observation.artifactOutcome = "hit";
-        const responseArtifactBytes = buildAccess && servedArtifactFormat !== "mesh-facts"
+        const responseArtifactBytes = buildAccess && !isMeshArtifact(servedArtifactFormat)
           ? measureStageSync(
               "identity_rewrite",
               "arena.artifact.identity_rewrite",
@@ -699,7 +710,7 @@ export async function GET(
         // the stored object is gzip; proxying it verbatim to a gzip-capable
         // client keeps snapshot-class fallbacks off the uncompressed path
         const alreadyCompressed =
-          servedArtifactFormat === "mesh-facts" && artifactContentEncoding === "gzip";
+          isMeshArtifact(servedArtifactFormat) && artifactContentEncoding === "gzip";
         const body = shouldGzip && !alreadyCompressed
           ? measureStageSync(
               "deflate",

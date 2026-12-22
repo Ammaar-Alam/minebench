@@ -74,6 +74,11 @@ function modelRevealLabel(model: ArenaModelReveal | null | undefined): string | 
 // client deploy and needs no coordination with what storage holds.
 const BINARY_ARTIFACT_READS_ENABLED =
   (process.env.NEXT_PUBLIC_ARENA_BINARY_ARTIFACT_READS_ENABLED ?? "").trim() === "1";
+// Both sides of a matchup are drawn the same way, so turn this on only once
+// stored builds have mesh artifacts; without one the browser has to make it.
+const COMPACT_MESHES_ENABLED =
+  BINARY_ARTIFACT_READS_ENABLED &&
+  (process.env.NEXT_PUBLIC_ARENA_COMPACT_MESHES_ENABLED ?? "").trim() === "1";
 const MATCHUP_REQUEST_TIMEOUT_MS = Number.parseInt(
   process.env.NEXT_PUBLIC_ARENA_MATCHUP_REQUEST_TIMEOUT_MS ?? "12000",
   10,
@@ -276,6 +281,7 @@ async function readMeasuredBuildVariantPayload(
       if (
         event.stage === "binary_decode_complete" ||
         event.stage === "mesh_facts_decode_complete" ||
+        event.stage === "mesh_decode_complete" ||
         event.stage === "json_decode_complete"
       ) {
         metrics.trace.mark(event.stage);
@@ -291,8 +297,8 @@ function reportBuildDeliveryMetrics(opts: {
   metrics: BuildDeliveryMetrics;
   ref: ArenaBuildRef;
   response: Response;
-  requestedFormat: "mbf1" | "v4" | "json" | "ndjson";
-  servedFormat: "mesh-facts" | "binary" | "json" | "ndjson";
+  requestedFormat: "mbq3" | "mbf1" | "v4" | "json" | "ndjson";
+  servedFormat: "mesh" | "mesh-facts" | "binary" | "json" | "ndjson";
   payload: BuildVariantResponse;
   bodyBytes: number | null;
   compressed: boolean;
@@ -304,10 +310,12 @@ function reportBuildDeliveryMetrics(opts: {
   const totalMs =
     metrics.trace.measure("total", metrics.startStage, "payload_ready") ?? 0;
   const optimized =
-    ((opts.requestedFormat === "mbf1" &&
+    (((opts.requestedFormat === "mbq3" || opts.requestedFormat === "mbf1") &&
       opts.servedFormat ===
         (blockCount >= ARENA_MESH_FACTS_MIN_BLOCKS
-          ? "mesh-facts"
+          ? opts.requestedFormat === "mbq3"
+            ? "mesh"
+            : "mesh-facts"
           : "binary")) ||
       (opts.requestedFormat === "v4" && opts.servedFormat === "binary")) &&
     (source === "artifact" || source === "artifact-redirect");
@@ -550,6 +558,7 @@ async function fetchBuildVariantSnapshot(
     redirect?: boolean;
     purpose?: BuildRequestPurpose;
     metrics?: BuildDeliveryMetrics;
+    blocksOnly?: boolean;
   },
 ): Promise<BuildVariantResponse> {
   const url = new URL(`/api/arena/builds/${encodeURIComponent(ref.buildId)}`, window.location.origin);
@@ -558,8 +567,10 @@ async function fetchBuildVariantSnapshot(
   const allowRedirect = opts?.redirect !== false && !snapshotStorageRedirectBlocked;
   if (!allowRedirect) url.searchParams.set("redirect", "0");
   const requestedFormat = BINARY_ARTIFACT_READS_ENABLED
-    ? ref.variant === "full"
-      ? "mbf1"
+    ? ref.variant === "full" && !opts?.blocksOnly
+      ? COMPACT_MESHES_ENABLED
+        ? "mbq3"
+        : "mbf1"
       : "v4"
     : "json";
   if (requestedFormat !== "json") url.searchParams.set("format", requestedFormat);
@@ -585,6 +596,7 @@ async function fetchBuildVariantSnapshot(
           redirect: false,
           purpose: opts?.purpose,
           metrics,
+          blocksOnly: opts?.blocksOnly,
         });
       }
       throw err;
@@ -595,6 +607,7 @@ async function fetchBuildVariantSnapshot(
           redirect: false,
           purpose: opts?.purpose,
           metrics,
+          blocksOnly: opts?.blocksOnly,
         });
       }
       const message = await readClientErrorResponse(res, "Couldn't load build");
@@ -617,6 +630,15 @@ async function fetchBuildVariantSnapshot(
     timed.cleanup();
     if (ownsMetrics) metrics.trace.clear();
   }
+}
+
+async function fetchLaneBlocks(lane: ArenaMatchupLane): Promise<RenderableVoxelBuild> {
+  if (!lane.buildRef) throw new Error("Couldn't load build");
+  const payload = await fetchBuildVariantSnapshot(lane.buildRef, undefined, SNAPSHOT_FETCH_TIMEOUT_MS, {
+    blocksOnly: true,
+  });
+  if (!payload.voxelBuild) throw new Error("Couldn't load build");
+  return payload.voxelBuild;
 }
 
 async function fetchBuildVariantStreamOnce(
@@ -2171,7 +2193,8 @@ export function Arena() {
         cacheHydratedBuild(resolvedRef, entry);
 
         const blockCount = voxelBuildBlockCount(payload.voxelBuild);
-        if (blockCount > 0 && blockCount <= ARENA_PREMESH_MAX_BLOCK_COUNT) {
+        const { gridSize } = matchupValue[side];
+        if (!payload.voxelBuild.mesh && blockCount > 0 && blockCount <= ARENA_PREMESH_MAX_BLOCK_COUNT) {
           const warmKey = getArenaPremeshedMeshKey(matchupValue.id, side, "full");
           if (!premeshedFullMeshRef.current.has(warmKey)) {
             const warmController = new AbortController();
@@ -2184,7 +2207,13 @@ export function Arena() {
               const { payload: meshPayload } = await createVoxelMeshPayloadInWorker(
                 payload.voxelBuild!,
                 getPalette(matchupValue[side].palette === "advanced" ? "advanced" : "simple"),
-                { signal: warmController.signal, blockLimit: blockCount },
+                {
+                  signal: warmController.signal,
+                  blockLimit: blockCount,
+                  ...(COMPACT_MESHES_ENABLED
+                    ? { worldRegion: { size: { x: gridSize, y: gridSize, z: gridSize } } }
+                    : {}),
+                },
               );
               return meshPayload;
             };
@@ -3073,6 +3102,7 @@ export function Arena() {
                 palette={matchup?.a.palette === "advanced" ? "advanced" : "simple"}
                 expectedBlockCount={matchup ? getExpectedBlocksForLane(matchup.a) : undefined}
                 meshCacheKey={matchup ? getLaneMeshCacheKey(matchup.a) : null}
+                compactMesh={COMPACT_MESHES_ENABLED}
                 getPremeshedPayloadPromise={
                   matchup
                     ? () => getLanePremeshedPayloadPromise(matchup.id, "a", matchup.a)
@@ -3109,6 +3139,7 @@ export function Arena() {
                 viewerSize="arena"
                 jsonBytes={matchup?.a.buildLoadHints?.fullEstimatedBytes}
                 enableBuildExport={Boolean(matchup?.a.build && !laneNeedsFullA)}
+                loadExportBuild={matchup ? () => fetchLaneBlocks(matchup.a) : undefined}
                 exportLabel={matchup?.a.model?.displayName ?? "build-a"}
                 exportPrompt={promptText}
                 actions={
@@ -3143,6 +3174,7 @@ export function Arena() {
                 palette={matchup?.b.palette === "advanced" ? "advanced" : "simple"}
                 expectedBlockCount={matchup ? getExpectedBlocksForLane(matchup.b) : undefined}
                 meshCacheKey={matchup ? getLaneMeshCacheKey(matchup.b) : null}
+                compactMesh={COMPACT_MESHES_ENABLED}
                 getPremeshedPayloadPromise={
                   matchup
                     ? () => getLanePremeshedPayloadPromise(matchup.id, "b", matchup.b)
@@ -3179,6 +3211,7 @@ export function Arena() {
                 viewerSize="arena"
                 jsonBytes={matchup?.b.buildLoadHints?.fullEstimatedBytes}
                 enableBuildExport={Boolean(matchup?.b.build && !laneNeedsFullB)}
+                loadExportBuild={matchup ? () => fetchLaneBlocks(matchup.b) : undefined}
                 exportLabel={matchup?.b.model?.displayName ?? "build-b"}
                 exportPrompt={promptText}
                 actions={

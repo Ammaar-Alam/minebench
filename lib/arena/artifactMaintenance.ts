@@ -34,7 +34,7 @@ function resolveSourceBytes(source: ArenaBuildSource): number | null {
 export async function maybePrecomputeArenaArtifactsForBuild(
   source: ArenaBuildSource,
 ): Promise<{ streamUploaded: number; snapshotUploaded: boolean; streamSkipped: boolean; reason?: string }> {
-  const prepared = await prepareArenaBuild(source);
+  const prepared = await prepareArenaBuild(source, { forArtifacts: true });
   return maybePrecomputeArenaArtifactsForPreparedBuild(prepared, resolveSourceBytes(source));
 }
 

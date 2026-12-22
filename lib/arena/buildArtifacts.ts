@@ -109,6 +109,8 @@ export type PreparedArenaBuild = {
   hints: ArenaBuildLoadHints;
   buildRef: ArenaBuildRef;
   previewRef: ArenaBuildRef;
+  // unfiltered blocks, so meshing can tell buried faces from the walls of hollow rooms
+  meshSource?: { build: RenderableVoxelBuild; gridSize: number; palette: "simple" | "advanced" };
 };
 
 type CachedArtifact = {
@@ -124,6 +126,8 @@ type ParsedArenaBuild = {
 
 type PrepareArenaBuildOptions = {
   signal?: AbortSignal;
+  // skips the shared cache, which should not hold a second copy of the build
+  forArtifacts?: boolean;
 };
 
 const ARENA_ARTIFACTS_ENABLED = readBoolEnv("ARENA_ARTIFACTS_ENABLED", true);
@@ -513,12 +517,26 @@ export function prepareArenaBuildFromBuild(
   fullBuild: RenderableVoxelBuild,
   opts?: { payloadEstimatedBytes?: number | null; checksum?: string | null },
 ): PreparedArenaBuild {
-  return createPrepared(
-    source,
-    fullBuild,
-    opts?.payloadEstimatedBytes ?? null,
-    opts?.checksum ?? normalizeStoredChecksum(source),
-  );
+  return {
+    ...createPrepared(
+      source,
+      fullBuild,
+      opts?.payloadEstimatedBytes ?? null,
+      opts?.checksum ?? normalizeStoredChecksum(source),
+    ),
+    meshSource: createMeshSource(source, fullBuild),
+  };
+}
+
+function createMeshSource(
+  source: ArenaBuildSource,
+  build: RenderableVoxelBuild,
+): PreparedArenaBuild["meshSource"] {
+  return {
+    build,
+    gridSize: normalizeGridSize(source.gridSize),
+    palette: normalizePalette(source.palette),
+  };
 }
 
 function pruneCache() {
@@ -678,6 +696,14 @@ export async function prepareArenaBuild(
 ): Promise<PreparedArenaBuild> {
   const storedChecksum = normalizeStoredChecksum(source);
   throwIfAborted(opts?.signal);
+
+  if (opts?.forArtifacts) {
+    const parsed = await parseAndValidateBuild(source, opts);
+    return {
+      ...createPrepared(source, parsed.build, parsed.payloadEstimatedBytes, storedChecksum),
+      meshSource: createMeshSource(source, parsed.build),
+    };
+  }
 
   if (!ARENA_ARTIFACTS_ENABLED) {
     // debug path keeps behavior simple when artifact prep is disabled

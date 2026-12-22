@@ -6,8 +6,14 @@ import { prisma } from "@/lib/prisma";
 import { getBuildStorageBucketFromEnv } from "@/lib/storage/buildPayload";
 
 export type ArenaArtifactStorageRef = { bucket: string; path: string };
-export type ArenaSnapshotArtifactFormat = "json" | "binary" | "mesh-facts";
+export type ArenaSnapshotArtifactFormat = "json" | "binary" | "mesh-facts" | "mesh";
 
+const SNAPSHOT_EXTENSIONS: Record<ArenaSnapshotArtifactFormat, string> = {
+  json: ".json",
+  binary: ".mbv4",
+  "mesh-facts": ".mbf1",
+  mesh: ".mbq3",
+};
 const SNAPSHOT_PREFIX = normalizePrefix(
   process.env.ARENA_SNAPSHOT_ARTIFACT_PREFIX ?? "arena-snapshot/v2-gzip",
 );
@@ -55,9 +61,7 @@ export function getArenaSnapshotArtifactRef(
     bucket: SNAPSHOT_BUCKET,
     path:
       `${SNAPSHOT_PREFIX}/${SNAPSHOT_POLICY_KEY}/${buildId}/` +
-      `${variant}-${normalizedChecksum}${
-        format === "binary" ? ".mbv4" : format === "mesh-facts" ? ".mbf1" : ".json"
-      }`,
+      `${variant}-${normalizedChecksum}${SNAPSHOT_EXTENSIONS[format]}`,
   };
 }
 
@@ -264,6 +268,7 @@ export async function deleteArenaBuildArtifacts(params: {
       addDeleting(getArenaSnapshotArtifactRef(build.id, variant, checksum, "json"));
       addDeleting(getArenaSnapshotArtifactRef(build.id, variant, checksum, "binary"));
       addDeleting(getArenaSnapshotArtifactRef(build.id, variant, checksum, "mesh-facts"));
+      addDeleting(getArenaSnapshotArtifactRef(build.id, variant, checksum, "mesh"));
       addDeleting(getArenaLegacyStreamArtifactRef(build.id, variant, checksum));
       const shared = getArenaCanonicalStreamArtifactRef(variant, checksum);
       if (!shared) continue;

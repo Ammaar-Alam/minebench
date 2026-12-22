@@ -6,6 +6,8 @@ import { WORLD_QUAD_COLORS } from "@/lib/voxel/worldQuadData";
 
 const QUADS_PER_INSTANCE = 64;
 const QUAD_TEXTURE_WIDTH = 2048;
+// per unit of view depth
+const WORLD_QUAD_OVERLAP = "0.00001";
 export const WORLD_QUAD_TEXTURE_CAPACITY = QUAD_TEXTURE_WIDTH ** 2;
 
 export function createWorldQuadGeometry(
@@ -80,49 +82,80 @@ int worldQuadColorIndex = int((worldQuad.w & 3u) * 4u + ((worldQuad.w >> (2u + w
 `;
 }
 
-function surfaceMapFragment(): string {
+// reads the block under one point of a surface, with zero alpha where the surface has a hole
+const surfaceSampleFragment = (solid: boolean) => `
+vec4 sampleWorldSurface(sampler2D atlas, vec2 cellUv, vec2 mapUv, vec2 dx, vec2 dy) {
+  uvec2 size = uvec2(vWorldSurfaceQuad.y & 1023u, (vWorldSurfaceQuad.y >> 10u) & 1023u);
+  uvec2 cell = uvec2(clamp(floor(cellUv), vec2(0.0), vec2(size) - 1.0));
+${solid ? `  uint offset = vWorldSurfaceQuad.z + size.y + cell.y * size.x + cell.x;
+` : `  uint headerOffset = vWorldSurfaceQuad.z + cell.y;
+  uint header = texelFetch(worldSurfaceData, ivec2(headerOffset % 2048u, headerOffset / 2048u), 0).r;
+  uint bit = 1u << cell.x;
+  if ((header & bit) == 0u) return vec4(0.0);
+  uint rank = header & (bit - 1u);
+  rank -= (rank >> 1u) & 0x5555u;
+  rank = (rank & 0x3333u) + ((rank >> 2u) & 0x3333u);
+  rank = (rank + (rank >> 4u)) & 0x0f0fu;
+  rank = (rank + (rank >> 8u)) & 31u;
+  uint offset = vWorldSurfaceQuad.z + size.y + (header >> 16u) + rank;
+`}  uint word = texelFetch(worldSurfaceData, ivec2(offset % 2048u, offset / 2048u), 0).r;
+  vec2 origin = vec2(word & 1023u, (word >> 10u) & 1023u) * worldQuadAtlasTexel;
+  vec2 st = fract(mapUv);
+  vec3 color = sampleAtlas(atlas, origin + st * worldQuadAtlasTexel * ${ATLAS.tileSize.toFixed(1)}, dx, dy).rgb;
+  uint flags = (word >> 20u) & 2047u;
+  int tint = int(flags & 3u) * 4;
+  vec3 c0 = worldQuadColors[tint + int((flags >> 2u) & 3u)];
+  vec3 c1 = worldQuadColors[tint + int((flags >> 4u) & 3u)];
+  vec3 c2 = worldQuadColors[tint + int((flags >> 6u) & 3u)];
+  vec3 c3 = worldQuadColors[tint + int((flags >> 8u) & 3u)];
+  if ((flags & 1024u) == 0u) {
+    color *= st.x <= st.y
+      ? c0 * (1.0 - st.y) + c1 * (st.y - st.x) + c2 * st.x
+      : c0 * (1.0 - st.x) + c2 * st.y + c3 * (st.x - st.y);
+  } else {
+    color *= st.x + st.y <= 1.0
+      ? c0 * (1.0 - st.x - st.y) + c1 * st.y + c3 * st.x
+      : c1 * (1.0 - st.x) + c2 * (st.x + st.y - 1.0) + c3 * (1.0 - st.y);
+  }
+  return vec4(color, 1.0);
+}`;
+
+// multisampling only smooths triangle edges, so blend the blocks sharing a pixel at the same four points
+function surfaceMapFragment(solid: boolean): string {
+  const center = "sampleWorldSurface(map, vWorldSurfaceUv, clamp(vMapUv, vec2(0.0001), worldSurfaceMapSize - 0.0001), worldSurfaceDx, worldSurfaceDy)";
   return `
 vec2 worldSurfaceDx = dFdx(vMapUv) * worldQuadAtlasTexel * ${ATLAS.tileSize.toFixed(1)};
 vec2 worldSurfaceDy = dFdy(vMapUv) * worldQuadAtlasTexel * ${ATLAS.tileSize.toFixed(1)};
-uvec2 worldSurfaceSize = uvec2(vWorldSurfaceQuad.y & 1023u, (vWorldSurfaceQuad.y >> 10u) & 1023u);
-uvec2 worldSurfaceCell = uvec2(clamp(floor(vWorldSurfaceUv), vec2(0.0), vec2(worldSurfaceSize) - 1.0));
-uint worldSurfaceHeaderOffset = vWorldSurfaceQuad.z + worldSurfaceCell.y;
-uint worldSurfaceHeader = texelFetch(worldSurfaceData, ivec2(worldSurfaceHeaderOffset % 2048u, worldSurfaceHeaderOffset / 2048u), 0).r;
-uint worldSurfaceBit = 1u << worldSurfaceCell.x;
-if ((worldSurfaceHeader & worldSurfaceBit) == 0u) discard;
-uint worldSurfaceRank = worldSurfaceHeader & (worldSurfaceBit - 1u);
-worldSurfaceRank -= (worldSurfaceRank >> 1u) & 0x5555u;
-worldSurfaceRank = (worldSurfaceRank & 0x3333u) + ((worldSurfaceRank >> 2u) & 0x3333u);
-worldSurfaceRank = (worldSurfaceRank + (worldSurfaceRank >> 4u)) & 0x0f0fu;
-worldSurfaceRank = (worldSurfaceRank + (worldSurfaceRank >> 8u)) & 31u;
-uint worldSurfaceOffset = vWorldSurfaceQuad.z + worldSurfaceSize.y + (worldSurfaceHeader >> 16u) + worldSurfaceRank;
-uint worldSurfaceWord = texelFetch(worldSurfaceData, ivec2(worldSurfaceOffset % 2048u, worldSurfaceOffset / 2048u), 0).r;
-vec2 worldSurfaceAtlas = vec2(worldSurfaceWord & 1023u, (worldSurfaceWord >> 10u) & 1023u) * worldQuadAtlasTexel;
-vec2 worldSurfaceSt = fract(vMapUv);
-diffuseColor *= sampleAtlas(map, worldSurfaceAtlas + worldSurfaceSt * worldQuadAtlasTexel * ${ATLAS.tileSize.toFixed(1)}, worldSurfaceDx, worldSurfaceDy);
-uint worldSurfaceFlags = (worldSurfaceWord >> 20u) & 2047u;
-int worldSurfaceTint = int(worldSurfaceFlags & 3u) * 4;
-vec3 worldSurfaceC0 = worldQuadColors[worldSurfaceTint + int((worldSurfaceFlags >> 2u) & 3u)];
-vec3 worldSurfaceC1 = worldQuadColors[worldSurfaceTint + int((worldSurfaceFlags >> 4u) & 3u)];
-vec3 worldSurfaceC2 = worldQuadColors[worldSurfaceTint + int((worldSurfaceFlags >> 6u) & 3u)];
-vec3 worldSurfaceC3 = worldQuadColors[worldSurfaceTint + int((worldSurfaceFlags >> 8u) & 3u)];
-float worldSurfaceS = worldSurfaceSt.x;
-float worldSurfaceT = worldSurfaceSt.y;
-vec3 worldSurfaceColor;
-if ((worldSurfaceFlags & 1024u) == 0u) {
-  worldSurfaceColor = worldSurfaceS <= worldSurfaceT
-    ? worldSurfaceC0 * (1.0 - worldSurfaceT) + worldSurfaceC1 * (worldSurfaceT - worldSurfaceS) + worldSurfaceC2 * worldSurfaceS
-    : worldSurfaceC0 * (1.0 - worldSurfaceS) + worldSurfaceC2 * worldSurfaceT + worldSurfaceC3 * (worldSurfaceS - worldSurfaceT);
-} else {
-  worldSurfaceColor = worldSurfaceS + worldSurfaceT <= 1.0
-    ? worldSurfaceC0 * (1.0 - worldSurfaceS - worldSurfaceT) + worldSurfaceC1 * worldSurfaceT + worldSurfaceC3 * worldSurfaceS
-    : worldSurfaceC1 * (1.0 - worldSurfaceS) + worldSurfaceC2 * (worldSurfaceS + worldSurfaceT - 1.0) + worldSurfaceC3 * (1.0 - worldSurfaceT);
+vec2 worldSurfaceSize = vec2(vWorldSurfaceQuad.y & 1023u, (vWorldSurfaceQuad.y >> 10u) & 1023u);
+vec2 worldSurfaceMapSize = ((vWorldSurfaceQuad.y >> 20u) & 7u) < 4u ? worldSurfaceSize : worldSurfaceSize.yx;
+${solid ? "" : `vec4 worldSurfaceCenter = ${center};
+if (worldSurfaceCenter.a == 0.0) discard;`}
+mat2 worldSurfaceCellStep = mat2(dFdx(vWorldSurfaceUv), dFdy(vWorldSurfaceUv));
+mat2 worldSurfaceMapStep = mat2(dFdx(vMapUv), dFdy(vMapUv));
+vec4 worldSurfaceSum = vec4(0.0);
+vec2 worldSurfaceReach = (abs(worldSurfaceCellStep[0]) + abs(worldSurfaceCellStep[1])) * 0.375;
+vec2 worldSurfaceLast = worldSurfaceSize - 1.0;
+if (clamp(floor(vWorldSurfaceUv - worldSurfaceReach), vec2(0.0), worldSurfaceLast) != clamp(floor(vWorldSurfaceUv + worldSurfaceReach), vec2(0.0), worldSurfaceLast)) for (int tap = 0; tap < 4; tap++) {
+  vec2 cellUv = vWorldSurfaceUv + worldSurfaceCellStep * WORLD_SURFACE_TAPS[tap];
+  if (any(lessThan(cellUv, vec2(0.0))) || any(greaterThanEqual(cellUv, worldSurfaceSize))) continue;
+  worldSurfaceSum += sampleWorldSurface(map, cellUv, vMapUv + worldSurfaceMapStep * WORLD_SURFACE_TAPS[tap], worldSurfaceDx, worldSurfaceDy);
 }
-diffuseColor.rgb *= worldSurfaceColor;
+if (worldSurfaceSum.a == 0.0) worldSurfaceSum = ${solid ? center : "worldSurfaceCenter"};
+diffuseColor.rgb *= worldSurfaceSum.rgb / worldSurfaceSum.a;
 `;
 }
 
-function patchQuadMaterial(material: THREE.Material, anchor: readonly [number, number, number], water: boolean, data: THREE.DataTexture, surface?: THREE.DataTexture, ranges?: Int32Array | null): void {
+// older saved pages can have holes, and a row header counts the cells before it
+function isSolidSurface(quads: Uint32Array, count: number, texels: Uint32Array): boolean {
+  for (let offset = 0; offset < count * 4; offset += 4) {
+    const width = quads[offset + 1]! & 1023;
+    const lastRow = ((quads[offset + 1]! >>> 10) & 1023) - 1;
+    if (texels[quads[offset + 2]! + lastRow] !== ((lastRow * width) << 16 | (2 ** width - 1)) >>> 0) return false;
+  }
+  return true;
+}
+
+function patchQuadMaterial(material: THREE.Material, anchor: readonly [number, number, number], water: boolean, data: THREE.DataTexture, surface?: THREE.DataTexture, ranges?: Int32Array | null, solid = false, sealed = false): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.worldQuadAnchor = { value: new THREE.Vector3().fromArray(anchor) };
     shader.uniforms.worldQuadColors = { value: WORLD_QUAD_COLORS };
@@ -167,6 +200,12 @@ vWorldSurfaceUv = worldQuadFace < 4u
       .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nobjectNormal = worldQuadNormal;")
       .replace("#include <begin_vertex>", `#include <begin_vertex>
 transformed = worldQuadPosition - worldQuadAnchor;
+${sealed ? `// overlap neighbours by a few hundredths of a pixel so uneven edges leave no gaps
+vec2 worldQuadHalf = vec2(worldQuadWidth, worldQuadHeight) * 0.5;
+vec3 worldQuadCenter = worldQuadFace < 2u ? vec3(worldQuadPlane, worldQuadV + worldQuadHalf.y, worldQuadU + worldQuadHalf.x)
+  : worldQuadFace < 4u ? vec3(worldQuadU + worldQuadHalf.x, worldQuadV + worldQuadHalf.y, worldQuadPlane)
+  : vec3(worldQuadU + worldQuadHalf.x, worldQuadPlane, worldQuadV + worldQuadHalf.y);
+transformed += sign(worldQuadPosition - worldQuadCenter) * abs((modelViewMatrix * vec4(transformed, 1.0)).z) * ${WORLD_QUAD_OVERLAP};` : ""}
 #ifdef USE_ALPHAHASH
   vPosition = transformed;
 #endif`);
@@ -176,8 +215,8 @@ transformed = worldQuadPosition - worldQuadAnchor;
 ${ATLAS_SAMPLE_GLSL}
 uniform vec2 worldQuadAtlasTexel;
 flat varying vec2 vWorldQuadAtlasOrigin;
-${surface ? "uniform highp usampler2D worldSurfaceData;\nuniform vec3 worldQuadColors[16];\nflat varying uvec4 vWorldSurfaceQuad;\nvarying vec2 vWorldSurfaceUv;" : ""}`)
-        .replace("#include <map_fragment>", surface ? surfaceMapFragment() : `#ifdef USE_MAP
+${surface ? "uniform highp usampler2D worldSurfaceData;\nuniform vec3 worldQuadColors[16];\nflat varying uvec4 vWorldSurfaceQuad;\nvarying vec2 vWorldSurfaceUv;\nconst vec2 WORLD_SURFACE_TAPS[4] = vec2[4](vec2(-0.125, -0.375), vec2(0.375, -0.125), vec2(-0.375, 0.125), vec2(0.125, 0.375));" + surfaceSampleFragment(solid) : ""}`)
+        .replace("#include <map_fragment>", surface ? surfaceMapFragment(solid) : `#ifdef USE_MAP
   vec2 worldQuadTileSpan = worldQuadAtlasTexel * ${ATLAS.tileSize.toFixed(1)};
   vec2 worldQuadAtlasUv = vWorldQuadAtlasOrigin + fract(vMapUv) * worldQuadTileSpan;
   vec4 sampledDiffuseColor = sampleAtlas(map, worldQuadAtlasUv, dFdx(vMapUv) * worldQuadTileSpan, dFdy(vMapUv) * worldQuadTileSpan);
@@ -185,7 +224,7 @@ ${surface ? "uniform highp usampler2D worldSurfaceData;\nuniform vec3 worldQuadC
 #endif`);
     }
   };
-  material.customProgramCacheKey = () => `voxel-world-quad-batch-${water ? "water" : "atlas"}${surface ? "-surface" : ""}${ranges ? "-ranges" : ""}`;
+  material.customProgramCacheKey = () => `voxel-world-quad-batch-${water ? "water" : "atlas"}${surface ? solid ? "-solid" : "-surface" : ""}${ranges ? "-ranges" : ""}${sealed ? "-sealed" : ""}`;
   material.needsUpdate = true;
 }
 
@@ -272,15 +311,19 @@ export function configureWorldQuadMesh(
   const data = mesh.geometry.userData.worldQuadTexture as THREE.DataTexture;
   if (!(data instanceof THREE.DataTexture)) throw new Error("World quad geometry data is missing");
   const ranges = surface ? configureSurfaceCulling(mesh, anchor, data) : null;
+  const solid = surface !== undefined &&
+    isSolidSurface(data.image.data as Uint32Array, mesh.geometry.userData.worldQuadCount, surface.image.data as Uint32Array);
   const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  // blended quads would show the overlap
+  const sealed = !water && !materials[0].transparent;
   for (const material of materials) {
-    patchQuadMaterial(material, anchor, water, data, surface, ranges);
+    patchQuadMaterial(material, anchor, water, data, surface, ranges, solid, sealed);
     material.vertexColors = !surface;
     material.allowOverride = false;
   }
   const source = materials[0] as THREE.MeshLambertMaterial;
   const depth = new THREE.MeshDepthMaterial({ map: source.map, alphaMap: source.alphaMap, alphaTest: source.alphaTest, side: source.side });
-  patchQuadMaterial(depth, anchor, water, data, surface, ranges);
+  patchQuadMaterial(depth, anchor, water, data, surface, ranges, solid, sealed);
   mesh.customDepthMaterial = depth;
   const geometry = mesh.geometry;
   const disposeDepth = () => {

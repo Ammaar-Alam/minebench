@@ -1446,6 +1446,15 @@ export async function createVoxelGroupAsync(
   atlasTexture: THREE.Texture,
   opts?: CreateVoxelGroupAsyncOpts,
 ): Promise<VoxelGroup> {
+  if (build.mesh) {
+    const ready = { strategy: "worker", cacheStatus: "prewarm-hit", blockCount: build.mesh.filteredBlockCount } as const;
+    opts?.onStage?.({ stage: "mesh_started", ...ready });
+    opts?.onStage?.({ stage: "mesh_payload_complete", ...ready });
+    const group = createVoxelGroupFromMeshPayload(build.mesh, atlasTexture);
+    opts?.onStage?.({ stage: "three_group_complete", ...ready });
+    return group;
+  }
+
   const premeshedPayloadPromise = opts?.premeshedPayloadPromise;
   if (premeshedPayloadPromise) {
     try {

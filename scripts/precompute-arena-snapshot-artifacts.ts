@@ -12,6 +12,7 @@ import { encodeBinaryArtifact } from "../lib/arena/binaryArtifact";
 import { packVoxelBlocks } from "../lib/voxel/packedBlocks";
 import { createVoxelMeshFacts, encodeVoxelMeshFacts } from "../lib/voxel/meshFacts";
 import {
+  encodeMeshSnapshotArtifact,
   ensureArenaBuildSnapshotArtifacts,
   expectedSnapshotArtifactTargets,
   type ArenaSnapshotArtifactTarget,
@@ -99,7 +100,9 @@ function estimateSnapshotArtifactBytes(
     buildLoadHints: prepared.hints,
   };
   const raw =
-    target.format === "mesh-facts"
+    target.format === "mesh"
+      ? Buffer.from(encodeMeshSnapshotArtifact(prepared))
+      : target.format === "mesh-facts"
       ? Buffer.from(
           encodeVoxelMeshFacts(createVoxelMeshFacts(packVoxelBlocks(voxelBuild.blocks))),
         )
@@ -158,7 +161,8 @@ async function main() {
                 (requirement) =>
                   requirement.kind === "snapshot" ||
                   requirement.kind === "snapshot-binary" ||
-                  requirement.kind === "snapshot-mesh-facts",
+                  requirement.kind === "snapshot-mesh-facts" ||
+                  requirement.kind === "snapshot-mesh",
               ),
           )
           .map((status) => status.buildId),
@@ -181,7 +185,7 @@ async function main() {
     for (const row of rows as BuildRow[]) {
       try {
         const payloadRow = await loadBuildPayloadRow(prisma, row);
-        const prepared = await prepareArenaBuild(payloadRow);
+        const prepared = await prepareArenaBuild(payloadRow, { forArtifacts: true });
 
         const targets = expectedSnapshotArtifactTargets(prepared);
 

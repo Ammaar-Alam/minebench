@@ -83,6 +83,7 @@ function decodePacked(result: PackedResult): Map<string, string> {
       const word1 = page.quads[offset + 1]!;
       const texelOffset = page.quads[offset + 2]!;
       assert.equal(page.quads[offset + 3], 0);
+      const rowMask = 2 ** (word1 & 0x3ff) - 1;
       const plane = word0 & 0x3ff;
       const u0 = (word0 >>> 10) & 0x3ff;
       const v0 = (word0 >>> 20) & 0x3ff;
@@ -94,7 +95,7 @@ function decodePacked(result: PackedResult): Map<string, string> {
         const header = page.texels[texelOffset + v]! >>> 0;
         const mask = header & 0xffff;
         assert.equal(header >>> 16, seen);
-        assert.equal(width === 16 ? 0 : mask >>> width, 0);
+        assert.equal(mask, rowMask, "packed rectangles must have no holes");
         for (let u = 0; u < width; u += 1) {
           if ((mask & (1 << u)) === 0) continue;
           const texel = page.texels[texelOffset + height + (header >>> 16) + popcount(mask & ((1 << u) - 1))]! >>> 0;
@@ -163,17 +164,17 @@ function packsSparseTilesExactly() {
   assert.equal(result.surfaces.length, 1);
 
   const page = result.surfaces[0]!;
-  assert.equal(page.quads.length / WORLD_QUAD_WORDS, 13);
+  assert.equal(page.quads.length / WORLD_QUAD_WORDS, 17);
   const sparseOffset = findQuad(page, 0, 7, 0, 0);
-  assert.equal(page.quads[sparseOffset + 1] & 0xfffff, 16 | (2 << 10));
+  assert.equal(page.quads[sparseOffset + 1] & 0xfffff, UNIT);
   const sparseTexelOffset = page.quads[sparseOffset + 2]!;
-  assert.equal(page.texels[sparseTexelOffset], 0x8001);
-  assert.equal(page.texels[sparseTexelOffset + 1], 0x20004);
-  assert.equal(page.texels[sparseTexelOffset + 2], 0);
-  assert.equal(page.texels[sparseTexelOffset + 3], surfaceTexel(3, 4, 2047));
-  assert.equal(page.texels[sparseTexelOffset + 3]! >>> 31, 0);
-  assert.equal(page.texels[sparseTexelOffset + 3]! >>> 30, 1);
-  assert.equal(page.texels[sparseTexelOffset + 4], surfaceTexel(5, 6, 1023));
+  assert.equal(page.texels[sparseTexelOffset], 0x1);
+  assert.equal(page.texels[sparseTexelOffset + 1], 0);
+  const cornerTexelOffset = page.quads[findQuad(page, 0, 7, 15, 0) + 2]!;
+  assert.equal(page.texels[cornerTexelOffset + 1], surfaceTexel(3, 4, 2047));
+  assert.equal(page.texels[cornerTexelOffset + 1]! >>> 31, 0);
+  assert.equal(page.texels[cornerTexelOffset + 1]! >>> 30, 1);
+  assert.equal(page.texels[page.quads[findQuad(page, 0, 7, 2, 1) + 2]! + 1], surfaceTexel(5, 6, 1023));
 
   const fullRowOffset = findQuad(page, 5, 19, 0, 0);
   const fullRowBase = page.quads[fullRowOffset + 2]!;
@@ -181,12 +182,8 @@ function packsSparseTilesExactly() {
   assert.equal(page.texels[fullRowBase], 0xffff);
   assert.equal(page.texels[fullRowBase + 16], surfaceTexel(13, 14, 2047));
 
-  const sparseRowsOffset = findQuad(page, 5, 21, 0, 0);
-  const sparseRowsBase = page.quads[sparseRowsOffset + 2]!;
-  assert.equal(page.quads[sparseRowsOffset + 1] & 0xfffff, 1 | (16 << 10));
-  assert.equal(page.texels[sparseRowsBase], 0x1);
-  assert.equal(page.texels[sparseRowsBase + 1], 0x10000);
-  assert.equal(page.texels[sparseRowsBase + 15], 0x10001);
+  assert.equal(page.quads[findQuad(page, 5, 21, 0, 0) + 1] & 0xfffff, UNIT);
+  assert.equal(page.quads[findQuad(page, 5, 21, 0, 15) + 1] & 0xfffff, UNIT);
 
   assert.equal(page.quads[findQuad(page, 2, 20, 14, 14) + 1] & 0xfffff, 2 | (2 << 10));
   assert.equal(page.quads[findQuad(page, 2, 20, 16, 14) + 1] & 0xfffff, 2 | (2 << 10));

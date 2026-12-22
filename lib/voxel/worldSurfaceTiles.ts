@@ -67,11 +67,6 @@ export function packWorldSurfaceTiles(
   let pageUsed = 0;
   let pageQuadWords = 0;
   let previousKey = -1;
-  let count = 0;
-  let minU = TILE_SIZE;
-  let minV = TILE_SIZE;
-  let maxU = -1;
-  let maxV = -1;
 
   const finishPage = () => {
     if (!pageTexels || pageQuadWords === 0) return;
@@ -102,11 +97,8 @@ export function packWorldSurfaceTiles(
     pageQuadWords += WORLD_QUAD_WORDS;
   };
 
-  const finishTile = () => {
-    if (count === 0) return;
-    const width = maxU - minU + 1;
-    const height = maxV - minV + 1;
-    const wordCount = height + count;
+  const appendRect = (minU: number, minV: number, width: number, height: number) => {
+    const wordCount = height * (width + 1);
     if (!pageTexels) pageTexels = new Uint32Array(PAGE_TEXELS);
     if (pageUsed + wordCount > PAGE_TEXELS) {
       finishPage();
@@ -121,31 +113,33 @@ export function packWorldSurfaceTiles(
     const face = Math.floor(planeFace / 1024);
     const u = tileU * TILE_SIZE + minU;
     const v = tileV * TILE_SIZE + minV;
-    const texelOffset = pageUsed;
-    const valuesOffset = texelOffset + height;
-    let written = 0;
-    for (let row = minV; row <= maxV; row += 1) {
-      let mask = 0;
-      const before = written;
-      for (let col = minU; col <= maxU; col += 1) {
-        if ((rows[row]! & (1 << col)) === 0) continue;
-        const texel = cells[row * TILE_SIZE + col]!;
-        mask |= 1 << (col - minU);
-        pageTexels![valuesOffset + written] = texel;
-        written += 1;
-      }
-      pageTexels![texelOffset + row - minV] = (before << 16) | mask;
+    const mask = 2 ** width - 1;
+    for (let row = 0; row < height; row += 1) {
+      const cellOffset = (minV + row) * TILE_SIZE + minU;
+      pageTexels[pageUsed + row] = ((row * width) << 16) | mask;
+      pageTexels.set(cells.subarray(cellOffset, cellOffset + width), pageUsed + height + row * width);
     }
-    if (written !== count) throw new Error("World surface tile row encoding mismatch");
-    appendQuad(plane | (u << 10) | (v << 20), width | (height << 10) | (face << 20), texelOffset);
+    appendQuad(plane | (u << 10) | (v << 20), width | (height << 10) | (face << 20), pageUsed);
     pageUsed += wordCount;
-    cells.fill(0);
-    rows.fill(0);
-    count = 0;
-    minU = TILE_SIZE;
-    minV = TILE_SIZE;
-    maxU = -1;
-    maxV = -1;
+  };
+
+  // solid rectangles keep outlines and holes as geometry so multisampling smooths them
+  const finishTile = () => {
+    for (let row = 0; row < TILE_SIZE; row += 1) {
+      while (rows[row] !== 0) {
+        const bits = rows[row]!;
+        const minU = 31 - Math.clz32(bits & -bits);
+        let width = 1;
+        while (minU + width < TILE_SIZE && (bits & (1 << (minU + width))) !== 0) width += 1;
+        const mask = (2 ** width - 1) << minU;
+        let height = 0;
+        while (row + height < TILE_SIZE && (rows[row + height]! & mask) === mask) {
+          rows[row + height]! &= ~mask;
+          height += 1;
+        }
+        appendRect(minU, row, width, height);
+      }
+    }
   };
 
   for (const encoded of sorted) {
@@ -183,13 +177,8 @@ export function packWorldSurfaceTiles(
         if ((rows[row]! & bit) !== 0) throw new Error("Duplicate world surface tile cell");
         rows[row] = (rows[row]! | bit) >>> 0;
         cells[cellOffset] = texel;
-        count += 1;
       }
     }
-    if (localMinU < minU) minU = localMinU;
-    if (localMinV < minV) minV = localMinV;
-    if (localMaxU > maxU) maxU = localMaxU;
-    if (localMaxV > maxV) maxV = localMaxV;
   }
 }
 

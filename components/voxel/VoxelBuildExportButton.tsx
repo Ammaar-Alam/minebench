@@ -9,6 +9,8 @@ import {
 
 type Props = {
   build: RenderableVoxelBuild | null;
+  // fetches the blocks of a build delivered as a mesh
+  loadBuild?: () => Promise<RenderableVoxelBuild>;
   palette: "simple" | "advanced";
   fileLabel?: string;
   promptText?: string;
@@ -90,6 +92,7 @@ function formatStats(stats: VoxelBuildExportStats) {
 
 export function VoxelBuildExportButton({
   build,
+  loadBuild,
   palette,
   fileLabel,
   promptText,
@@ -133,7 +136,7 @@ export function VoxelBuildExportButton({
     };
   }, [menuOpen]);
 
-  const startExport = (format: VoxelBuildExportFormat) => {
+  const startExport = async (format: VoxelBuildExportFormat) => {
     if (!build || isWorking) return;
 
     workerRef.current?.terminate();
@@ -145,6 +148,21 @@ export function VoxelBuildExportButton({
 
     setStatus({ type: "working", requestId, format, stage: "Preparing" });
     setMenuOpen(false);
+
+    let source = build;
+    if (build.mesh && loadBuild) {
+      try {
+        source = await loadBuild();
+      } catch (error) {
+        worker.terminate();
+        if (workerRef.current !== worker) return;
+        workerRef.current = null;
+        setStatus({ type: "error", message: error instanceof Error ? error.message : "Export failed" });
+        return;
+      }
+      // closed or restarted while the blocks were loading
+      if (workerRef.current !== worker) return;
+    }
 
     worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
       const message = event.data;
@@ -180,7 +198,7 @@ export function VoxelBuildExportButton({
       type: "export",
       requestId,
       format,
-      build: toObjectBackedVoxelBuild(build),
+      build: toObjectBackedVoxelBuild(source),
       palette,
     });
   };
@@ -236,7 +254,7 @@ export function VoxelBuildExportButton({
               key={option.format}
               type="button"
               role="menuitem"
-              onClick={() => startExport(option.format)}
+              onClick={() => void startExport(option.format)}
               className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs text-fg transition hover:bg-accent/12 hover:text-fg"
             >
               <span className="font-medium">{option.label}</span>
