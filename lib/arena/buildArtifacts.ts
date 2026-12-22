@@ -14,6 +14,7 @@ import type { VoxelBlock, VoxelBuild } from "@/lib/voxel/types";
 import { filterRenderableVoxelBuild } from "@/lib/voxel/renderVisibility";
 import { SpatialBlockTable } from "@/lib/voxel/ambientOcclusion";
 import {
+  toObjectBackedVoxelBuild,
   voxelBuildBlockAt,
   voxelBuildBlockCount,
   type RenderableVoxelBuild,
@@ -722,8 +723,9 @@ export async function prepareArenaBuild(
   return awaitPreparedWithCallerAbort(promise, opts?.signal);
 }
 
-export function pickInitialBuild(prepared: PreparedArenaBuild): RenderableVoxelBuild {
-  return prepared.hints.initialVariant === "preview" ? prepared.previewBuild : prepared.fullBuild;
+// sent as json, which packed blocks do not survive
+export function pickInitialBuild(prepared: PreparedArenaBuild): VoxelBuild {
+  return toObjectBackedVoxelBuild(pickBuildVariant(prepared, prepared.hints.initialVariant));
 }
 
 export function pickBuildVariant(

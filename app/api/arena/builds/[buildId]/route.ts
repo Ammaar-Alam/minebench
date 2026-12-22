@@ -19,6 +19,7 @@ import {
 } from "@/lib/arena/buildSnapshotArtifacts";
 import type { ArenaSnapshotArtifactFormat } from "@/lib/arena/artifactOwnership";
 import { rewriteBlindBinaryArtifactIdentity } from "@/lib/arena/binaryArtifact";
+import { toObjectBackedVoxelBuild } from "@/lib/voxel/packedBlocks";
 import {
   getArenaBuildMeta,
   invalidateArenaBuildMeta,
@@ -931,7 +932,8 @@ export async function GET(
     );
   }
 
-  const voxelBuild = pickBuildVariant(prepared, variant);
+  // packed blocks do not survive json
+  const voxelBuild = toObjectBackedVoxelBuild(pickBuildVariant(prepared, variant));
   after(async () => {
     // write metadata and artifacts off the response path
     console.log(`arena metadata heal (build) build=${prepared.buildId}`);
