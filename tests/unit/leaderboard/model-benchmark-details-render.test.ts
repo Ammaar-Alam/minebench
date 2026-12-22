@@ -69,6 +69,7 @@ assert.ok(
 );
 
 const attemptCostSnapshots = [
+  ["gemini_helium", "Gemini Helium", "$7.25", "$0.32 per attempt"],
   ["gemini_4_argon", "Gemini 4 Argon", "$9.12", "$0.57 per attempt"],
   ["meta_muse_wonder", "Muse Wonder", "$10.42", "$0.58 per attempt"],
   ["anthropic_claude_opus_5_6", "Claude Opus 5.6", "$22.15", "$1.48 per attempt"],

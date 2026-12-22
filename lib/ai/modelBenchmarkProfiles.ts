@@ -407,6 +407,9 @@ const MODEL_BENCHMARK_METADATA: Partial<
   xai_grok_4_7: {
     totalCost: { usd: 42.40, attemptCount: 20 },
   },
+  gemini_helium: {
+    totalCost: { usd: 7.25, attemptCount: 23 },
+  },
   gemini_4_neon: {
     totalCost: { usd: 3.9, attemptCount: 18 },
   },

@@ -221,6 +221,7 @@ assert.deepEqual(helium.parameters, [
 assert.deepEqual(helium.outputCap, { kind: "exact", tokens: 1_048_576 });
 assert.deepEqual(helium.averageInference, { milliseconds: 239_019 });
 assert.equal(helium.averageJsonSizeBytes, 32_048_898);
+assert.deepEqual(helium.totalCost, { usd: 7.25, attemptCount: 23 });
 assert.equal(helium.totalAttempts, 23);
 assert.equal(helium.buildCount, 15);
 
