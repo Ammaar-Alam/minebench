@@ -135,7 +135,7 @@ export async function geminiGenerateText(params: {
 
   // Gemini 4 can think past undici's 5-minute header and body timeouts, so it
   // streams thought summaries to keep the connection active
-  const streamThoughts = params.modelId.startsWith("gemini-4-");
+  const streamThoughts = params.modelId.startsWith("gemini-4-") || params.modelId === "gemini-helium";
   const stream = Boolean(params.onDelta) || streamThoughts;
   const method = stream ? "streamGenerateContent" : "generateContent";
   const url = new URL(

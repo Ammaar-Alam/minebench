@@ -212,6 +212,19 @@ assert.deepEqual(kimiK31Pro.totalCost, { usd: 6.24, attemptCount: 16 });
 assert.equal(kimiK31Pro.totalAttempts, 16);
 assert.equal(kimiK31Pro.buildCount, 15);
 
+const helium = getModelBenchmarkProfile("gemini_helium");
+assert.ok(helium);
+assert.deepEqual(helium.parameters, [
+  { label: "Thinking level", value: "XHigh" },
+  { label: "Sampling", value: "Provider default" },
+]);
+assert.deepEqual(helium.outputCap, { kind: "exact", tokens: 1_048_576 });
+assert.deepEqual(helium.averageInference, { milliseconds: 239_019 });
+assert.equal(helium.averageJsonSizeBytes, 32_048_898);
+assert.deepEqual(helium.totalCost, { usd: 7.25, attemptCount: 23 });
+assert.equal(helium.totalAttempts, 23);
+assert.equal(helium.buildCount, 15);
+
 const neon = getModelBenchmarkProfile("gemini_4_neon");
 assert.ok(neon, "Gemini 4 Neon should have verified benchmark details");
 assert.deepEqual(neon.parameters, [

@@ -6,15 +6,13 @@ import { findCatalogEntryById } from "@/lib/ai/modelCatalog";
 //
 // Reasoning ladders live in reasoningProfiles, wire-format quirks in providers/
 //
-// IDs are declared once per model: a lookup miss retries through the catalog's
-// counterpart route ID, so listing either the native or OpenRouter form covers
-// both. Alias IDs that are not catalogued (renamed releases, custom endpoints)
-// still need their own entry.
+// Catalogued routes share defaults unless both IDs declare different values
+// Uncatalogued aliases and custom endpoints need their own entries
 
 // Output ceiling in tokens, keyed by lowercased model ID
 // Raises the request for models accepting more, clamps it for models accepting less
 const OUTPUT_CEILINGS: readonly { tokens: number; ids: readonly string[] }[] = [
-  { tokens: 1_048_576, ids: ["kimi-k3.1-pro", "kimi-k3", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon"] },
+  { tokens: 1_048_576, ids: ["kimi-k3.1-pro", "kimi-k3", "gemini-helium", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon"] },
   { tokens: 1_000_000, ids: ["grok-4.3"] },
   { tokens: 943_718, ids: ["muse-wonder-1.0"] },
   { tokens: 496_000, ids: ["grok-4.6"] },
@@ -40,6 +38,7 @@ const OUTPUT_CEILINGS: readonly { tokens: number; ids: readonly string[] }[] = [
   {
     tokens: 65_536,
     ids: [
+      "google/gemini-helium",
       "gemini-3.8-flash",
       "gemini-3.7-flash",
       "gemini-3.6-flash",
@@ -81,6 +80,7 @@ const DEFAULT_SAMPLING_IDS: readonly string[] = [
   "kimi-k3.1-pro",
   "kimi-k3",
   "qwen3.8-max",
+  "gemini-helium",
   "gemini-4-neon",
   "gemini-4-hydrogen",
   "gemini-4-carbon",

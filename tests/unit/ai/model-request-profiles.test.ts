@@ -7,7 +7,7 @@ import {
 } from "../../../lib/ai/modelRequestProfiles";
 import { tokenBudgetCandidates } from "../../../lib/ai/tokenBudgets";
 
-// A ceiling belongs to the model, so both routes resolve the same number
+// Shared ceilings resolve through either route
 for (const [direct, routed] of [
   ["gpt-6.3-astra", "openai/gpt-6.3-astra"],
   ["gpt-6.2-astra", "openai/gpt-6.2-astra-pro"],
@@ -40,6 +40,8 @@ for (const [direct, routed] of [
 
 assert.equal(modelOutputCeiling("kimi-k3.1-pro"), 1_048_576);
 assert.equal(modelOutputCeiling("kimi-k3"), 1_048_576);
+assert.equal(modelOutputCeiling("gemini-helium"), 1_048_576);
+assert.equal(modelOutputCeiling("google/gemini-helium"), 65_536);
 assert.equal(modelOutputCeiling("gemini-4-neon"), 1_048_576);
 assert.equal(modelOutputCeiling("gemini-4-hydrogen"), 1_048_576);
 assert.equal(modelOutputCeiling("gemini-4-carbon"), 1_048_576);
