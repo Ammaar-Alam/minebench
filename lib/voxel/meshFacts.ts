@@ -1,4 +1,5 @@
 import { getRenderKind, WATER_BLOCK_ID } from "@/lib/blocks/registry";
+import type { VoxelMeshFacts } from "@/lib/voxel/meshTypes";
 import {
   computePackedFaceAO,
   computeVisibleFaceMask,
@@ -31,14 +32,6 @@ for (let mask = 0; mask < FACE_COUNT_BY_MASK.length; mask += 1) {
   }
   FACE_COUNT_BY_MASK[mask] = count;
 }
-
-export type VoxelMeshFacts = {
-  blocks: PackedVoxelBlocks;
-  visibilityMasks: Uint8Array;
-  ambientOcclusion: Uint8Array;
-  visibleFaceCount: number;
-  filteredBlockCount: number;
-};
 
 export type VoxelMeshFactsHeader = {
   version: number;

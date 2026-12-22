@@ -11,8 +11,8 @@ import {
   createVoxelGroupAsync,
   createVoxelGroupFromMeshPayload,
   disposeObject,
-  type VoxelGroup,
 } from "@/lib/voxel/mesh";
+import type { VoxelGroup } from "@/lib/voxel/meshTypes";
 import type { PackedVoxelBlocks } from "@/lib/voxel/packedBlocks";
 import { isVoxelOccluder } from "@/lib/voxel/renderVisibility";
 import type { VoxelPoint } from "@/lib/voxel/types";

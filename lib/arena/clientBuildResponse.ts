@@ -12,12 +12,8 @@ import {
   type PackedVoxelBlocks,
   type RenderableVoxelBuild,
 } from "@/lib/voxel/packedBlocks";
-import {
-  decodeVoxelMeshFacts,
-  isVoxelMeshFacts,
-  type VoxelMeshFacts,
-} from "@/lib/voxel/meshFacts";
-import type { VoxelMeshPayload } from "@/lib/voxel/mesh";
+import { decodeVoxelMeshFacts, isVoxelMeshFacts } from "@/lib/voxel/meshFacts";
+import type { VoxelMeshFacts, VoxelMeshPayload } from "@/lib/voxel/meshTypes";
 import { decodeMeshArtifact, isMeshArtifact } from "@/lib/voxel/meshArtifact";
 
 const GZIP_MAGIC_0 = 0x1f;

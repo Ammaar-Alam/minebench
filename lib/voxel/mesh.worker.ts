@@ -7,7 +7,7 @@ import {
   unpackVoxelPlaneCellU,
   unpackVoxelPlaneCellV,
 } from "@/lib/voxel/coordinateKeys";
-import type { SerializedBuildBounds, VoxelMeshPayload } from "@/lib/voxel/mesh";
+import type { SerializedBuildBounds, VoxelMeshFacts, VoxelMeshPayload } from "@/lib/voxel/meshTypes";
 import {
   meshFrame,
   WORLD_QUAD_AO_LEVELS,
@@ -24,7 +24,6 @@ import {
   type CornerOffset,
   type Direction,
 } from "@/lib/voxel/ambientOcclusion";
-import type { VoxelMeshFacts } from "@/lib/voxel/meshFacts";
 import { buildCompactMeshPayload } from "@/lib/voxel/worldMeshSource";
 import type { WorldRegionMeshOptions } from "@/lib/voxel/worldRegionMesh";
 

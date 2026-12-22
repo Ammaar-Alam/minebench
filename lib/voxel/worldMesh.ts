@@ -1,6 +1,11 @@
 import { ATLAS } from "@/lib/blocks/atlas";
 import { hasLeafTint } from "@/lib/blocks/registry";
-import type { SerializedBuildBounds, VoxelMeshPayload } from "@/lib/voxel/mesh";
+import type {
+  SerializedBuildBounds,
+  VoxelMeshPayload,
+  WorldQuadPayload,
+  WorldSurfaceTilePage,
+} from "@/lib/voxel/meshTypes";
 import {
   WORLD_QUAD_BUCKET_NAMES,
   WORLD_QUAD_TINT_LEAVES,
@@ -15,9 +20,7 @@ import {
   worldQuadV,
   worldQuadWidth,
   type WorldQuadBucketName,
-  type WorldQuadPayload,
 } from "@/lib/voxel/worldQuadData";
-import type { WorldSurfaceTilePage } from "@/lib/voxel/worldSurfaceTiles";
 
 const MAGIC_V1 = 0x4d425131; // MBQ1
 const MAGIC_V2 = 0x4d425132; // MBQ2

@@ -7,11 +7,11 @@ import type { BlockDefinition } from "@/lib/blocks/palettes";
 import { getPalette } from "@/lib/blocks/palettes";
 import {
   createVoxelGroupAsync,
-  VoxelGroup,
   type VoxelMeshCacheStatus,
-  type VoxelMeshPayload,
   type VoxelMeshStrategy,
+  type VoxelViewerBuildMetrics,
 } from "@/lib/voxel/mesh";
+import type { VoxelGroup, VoxelMeshPayload } from "@/lib/voxel/meshTypes";
 import {
   voxelBuildBlockCount,
   voxelBuildBlocksRef,
@@ -33,22 +33,6 @@ export type VoxelViewerBuildProgress = {
   processedBlocks: number;
   totalBlocks: number;
   stageLabel?: string | null;
-};
-
-export type VoxelViewerBuildMetrics = {
-  inputBlockCount: number;
-  renderedBlockCount: number;
-  strategy: VoxelMeshStrategy;
-  cacheStatus: VoxelMeshCacheStatus;
-  animated: boolean;
-  queueMs: number | null;
-  atlasMs: number | null;
-  payloadMs: number | null;
-  groupMs: number | null;
-  meshMs: number | null;
-  firstRenderMs: number | null;
-  revealMs: number | null;
-  totalMs: number | null;
 };
 
 type ViewerProps = {

@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import {
-  createVoxelGroupAsync,
-  type VoxelMeshPayload,
-} from "../../../lib/voxel/mesh";
+import { createVoxelGroupAsync } from "../../../lib/voxel/mesh";
+import type { VoxelMeshPayload } from "../../../lib/voxel/meshTypes";
 import type { VoxelBuild } from "../../../lib/voxel/types";
 import { getPalette } from "../../../lib/blocks/palettes";
 import { clientMetricBatchSchema } from "../../../lib/observability/customMetrics";

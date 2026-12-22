@@ -12,10 +12,8 @@ import {
 import type { SerializedMeshBucket } from "@/lib/voxel/meshBuckets";
 import { ATLAS_SAMPLE_GLSL } from "@/lib/voxel/atlasSampling";
 import { getCachedMeshPayload, setCachedMeshPayload } from "@/lib/voxel/meshPayloadCache";
-import {
-  copyVoxelMeshFacts,
-  type VoxelMeshFacts,
-} from "@/lib/voxel/meshFacts";
+import { copyVoxelMeshFacts } from "@/lib/voxel/meshFacts";
+import type { SerializedBuildBounds, VoxelGroup, VoxelMeshFacts, VoxelMeshPayload } from "@/lib/voxel/meshTypes";
 import {
   buildMeshPayloadSteps,
   type BuildProgress,
@@ -23,13 +21,27 @@ import {
   type MeshWorkerResponse,
 } from "@/lib/voxel/mesh.worker";
 import type { WorldRegionMeshOptions } from "@/lib/voxel/worldRegionMesh";
-import { WORLD_QUAD_BUCKET_NAMES, type WorldQuadBucketName, type WorldQuadPayload } from "@/lib/voxel/worldQuadData";
+import { WORLD_QUAD_BUCKET_NAMES, type WorldQuadBucketName } from "@/lib/voxel/worldQuadData";
 import { addWorldQuadMeshes } from "@/lib/voxel/worldQuadGeometry";
-
-export type { SerializedMeshBucket } from "@/lib/voxel/meshBuckets";
 
 export type VoxelMeshStrategy = "local" | "worker" | "worker-facts" | "worker-fallback";
 export type VoxelMeshCacheStatus = "hit" | "miss" | "disabled" | "not-used" | "prewarm-hit";
+export type VoxelViewerBuildMetrics = {
+  inputBlockCount: number;
+  renderedBlockCount: number;
+  strategy: VoxelMeshStrategy;
+  cacheStatus: VoxelMeshCacheStatus;
+  animated: boolean;
+  queueMs: number | null;
+  atlasMs: number | null;
+  payloadMs: number | null;
+  groupMs: number | null;
+  meshMs: number | null;
+  firstRenderMs: number | null;
+  revealMs: number | null;
+  totalMs: number | null;
+};
+
 export type VoxelMeshStageEvent = {
   stage: "mesh_started" | "mesh_payload_complete" | "three_group_complete";
   strategy: VoxelMeshStrategy;
@@ -62,24 +74,6 @@ const MESH_WORKER_TIMEOUT_MS = Number.parseInt(
   10,
 );
 
-
-export type SerializedBuildBounds = {
-  min: [number, number, number];
-  max: [number, number, number];
-  center: [number, number, number];
-  radius: number;
-};
-
-export type VoxelMeshPayload = {
-  opaque: SerializedMeshBucket | null;
-  cutout: SerializedMeshBucket | null;
-  transparent: SerializedMeshBucket | null;
-  water: SerializedMeshBucket | null;
-  emissive: SerializedMeshBucket | null;
-  worldQuads?: WorldQuadPayload;
-  bounds: SerializedBuildBounds;
-  filteredBlockCount: number;
-};
 
 // normals, uvs, and colours are stored as normalized integers, so they are
 // declared normalized here and read back at full range in the shader
@@ -138,13 +132,6 @@ function throwIfAborted(signal?: AbortSignal): void {
   if (!signal) return;
   if (signal.aborted) throw new DOMException("Aborted", "AbortError");
 }
-
-export type VoxelGroup = {
-  group: THREE.Group;
-  dispose: () => void;
-  bounds: { box: THREE.Box3; center: THREE.Vector3; radius: number };
-  stats: { blockCount: number };
-};
 
 const WATER_TEXTURE_KEY = "water_still";
 const WATER_SURFACE_OPACITY = 0.60;

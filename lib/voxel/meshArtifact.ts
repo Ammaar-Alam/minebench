@@ -1,6 +1,5 @@
-import type { SerializedBuildBounds, VoxelMeshPayload } from "./mesh";
-import { WORLD_QUAD_BUCKET_NAMES, WORLD_QUAD_WORDS, worldQuadHeight, worldQuadWidth, type WorldQuadPayload } from "./worldQuadData";
-import type { WorldSurfaceTilePage } from "./worldSurfaceTiles";
+import type { SerializedBuildBounds, VoxelMeshPayload, WorldQuadPayload, WorldSurfaceTilePage } from "./meshTypes";
+import { WORLD_QUAD_BUCKET_NAMES, WORLD_QUAD_WORDS, worldQuadHeight, worldQuadWidth } from "./worldQuadData";
 
 // a mesh payload split into byte planes so gzip sees like values together
 

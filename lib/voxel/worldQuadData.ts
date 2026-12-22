@@ -1,29 +1,11 @@
 import { ATLAS } from "@/lib/blocks/atlas";
 import { getRenderKind, hasLeafTint, WATER_BLOCK_ID } from "@/lib/blocks/registry";
 import type { Face } from "@/lib/blocks/textures";
-import type { SerializedBuildBounds } from "@/lib/voxel/mesh";
-import type { WorldSurfaceTilePage } from "@/lib/voxel/worldSurfaceTiles";
+import type { SerializedBuildBounds, WorldQuadAnchor, WorldSurfaceTilePage } from "@/lib/voxel/meshTypes";
 
 export const WORLD_QUAD_BUCKET_NAMES = ["opaque", "cutout", "transparent", "water", "emissive"] as const;
 export type WorldQuadBucketName = (typeof WORLD_QUAD_BUCKET_NAMES)[number];
 export type WorldQuadTintIndex = 0 | 1 | 2 | 3;
-export type WorldQuadAnchor = [number, number, number];
-
-export type WorldQuadTransparentDepthPayload = {
-  quads: Uint32Array | null;
-  surfaces: WorldSurfaceTilePage[];
-};
-
-export type WorldQuadPayload = {
-  anchor: WorldQuadAnchor;
-  opaque: Uint32Array | null;
-  cutout: Uint32Array | null;
-  transparent: Uint32Array | null;
-  water: Uint32Array | null;
-  emissive: Uint32Array | null;
-  surfaces?: WorldSurfaceTilePage[];
-  transparentDepth?: WorldQuadTransparentDepthPayload;
-};
 
 export type WorldQuadBucket = {
   words: Uint32Array;

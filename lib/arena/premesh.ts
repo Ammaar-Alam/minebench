@@ -1,4 +1,4 @@
-import type { VoxelMeshPayload } from "@/lib/voxel/mesh";
+import type { VoxelMeshPayload } from "@/lib/voxel/meshTypes";
 
 export type ArenaPremeshEntry = {
   matchupId: string;

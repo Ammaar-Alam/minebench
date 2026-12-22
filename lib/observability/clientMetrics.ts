@@ -2,7 +2,7 @@ import {
   ARENA_MESH_FACTS_MIN_BLOCKS,
   type ArenaBuildVariant,
 } from "@/lib/arena/types";
-import type { VoxelViewerBuildMetrics } from "@/components/voxel/VoxelViewer";
+import type { VoxelViewerBuildMetrics } from "@/lib/voxel/mesh";
 import type { ClientMetricSample } from "@/lib/observability/customMetrics";
 import {
   getArenaBlockCountBucket,

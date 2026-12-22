@@ -8,7 +8,6 @@ import {
 } from "@/components/voxel/VoxelLoadingHud";
 import {
   VoxelViewer,
-  type VoxelViewerBuildMetrics,
   type VoxelViewerBuildProgress,
   type VoxelViewerHandle,
 } from "@/components/voxel/VoxelViewer";
@@ -23,7 +22,8 @@ import { MAX_BLOCKS_BY_GRID, type GridSize } from "@/lib/ai/limits";
 import { formatBuildSetup } from "@/lib/arena/buildSetup";
 import { getPalette } from "@/lib/blocks/palettes";
 import { formatBuildDuration, formatBuildJsonSize } from "@/lib/buildMetrics";
-import type { VoxelMeshPayload } from "@/lib/voxel/mesh";
+import type { VoxelViewerBuildMetrics } from "@/lib/voxel/mesh";
+import type { VoxelMeshPayload } from "@/lib/voxel/meshTypes";
 import type { VoxelBuild } from "@/lib/voxel/types";
 import {
   toObjectBackedVoxelBuild,

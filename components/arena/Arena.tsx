@@ -30,14 +30,11 @@ import {
 } from "@/lib/voxel/packedBlocks";
 import { isGridSize } from "@/lib/ai/limits";
 import { getPalette } from "@/lib/blocks/palettes";
-import {
-  createVoxelMeshPayloadInWorker,
-  type VoxelMeshPayload,
-} from "@/lib/voxel/mesh";
+import { createVoxelMeshPayloadInWorker, type VoxelViewerBuildMetrics } from "@/lib/voxel/mesh";
+import type { VoxelMeshPayload } from "@/lib/voxel/meshTypes";
 import { claimArenaPremesh, type ArenaPremeshEntry } from "@/lib/arena/premesh";
 import { ARENA_VOTE_REASONS, type ArenaVoteReason } from "@/lib/arena/voteReasons";
 import { VoxelViewerCard } from "@/components/voxel/VoxelViewerCard";
-import type { VoxelViewerBuildMetrics } from "@/components/voxel/VoxelViewer";
 import { formatVoxelLoadingMessage } from "@/components/voxel/VoxelLoadingHud";
 import { VoteBar, type VoteConfirmTarget } from "@/components/arena/VoteBar";
 import { AnimatedPrompt } from "@/components/arena/AnimatedPrompt";

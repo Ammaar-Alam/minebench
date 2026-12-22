@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { ATLAS } from "../../../lib/blocks/atlas";
 import { getPalette } from "../../../lib/blocks/palettes";
 import { DIRS, type Direction } from "../../../lib/voxel/ambientOcclusion";
-import type { VoxelMeshPayload } from "../../../lib/voxel/mesh";
+import type { VoxelMeshPayload, WorldQuadPayload } from "../../../lib/voxel/meshTypes";
 import { buildMeshPayload } from "../../../lib/voxel/mesh.worker";
 import type { SerializedMeshBucket } from "../../../lib/voxel/meshBuckets";
 import { packVoxelBlocks } from "../../../lib/voxel/packedBlocks";
@@ -12,7 +12,6 @@ import {
   WORLD_QUAD_COLORS,
   WORLD_QUAD_WORDS,
   type WorldQuadBucketName,
-  type WorldQuadPayload,
 } from "../../../lib/voxel/worldQuadData";
 
 const allowed = getPalette("simple").map((entry) => entry.id);

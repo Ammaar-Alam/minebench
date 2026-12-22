@@ -1,14 +1,13 @@
 import * as THREE from "three";
 import { ATLAS } from "@/lib/blocks/atlas";
 import { ATLAS_SAMPLE_GLSL } from "@/lib/voxel/atlasSampling";
-import type { VoxelGroup } from "@/lib/voxel/mesh";
+import type { VoxelGroup, WorldQuadPayload } from "@/lib/voxel/meshTypes";
 import {
   WORLD_QUAD_BUCKET_NAMES,
   WORLD_QUAD_COLORS,
   worldQuadFace,
   worldQuadPlane,
   type WorldQuadBucketName,
-  type WorldQuadPayload,
 } from "@/lib/voxel/worldQuadData";
 
 const QUADS_PER_INSTANCE = 64;

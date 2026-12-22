@@ -1,6 +1,6 @@
 "use client";
 
-import type { VoxelMeshPayload } from "@/lib/voxel/mesh";
+import type { VoxelMeshPayload } from "@/lib/voxel/meshTypes";
 
 type MeshPayloadRecord = {
   key: string;

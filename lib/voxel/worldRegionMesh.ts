@@ -8,7 +8,7 @@ import {
   type Direction,
   type SpatialBlockLookup,
 } from "@/lib/voxel/ambientOcclusion";
-import type { SerializedBuildBounds, VoxelMeshPayload } from "@/lib/voxel/mesh";
+import type { SerializedBuildBounds, VoxelMeshPayload, WorldQuadPayload } from "@/lib/voxel/meshTypes";
 import type { PackedVoxelBlocks } from "@/lib/voxel/packedBlocks";
 import { isVoxelOccluder } from "@/lib/voxel/renderVisibility";
 import type { VoxelPoint } from "@/lib/voxel/types";
@@ -26,11 +26,8 @@ import {
   worldQuadTintIndex,
   type WorldQuadBucket,
   type WorldQuadBucketName,
-  type WorldQuadPayload,
   type WorldQuadTintIndex,
 } from "@/lib/voxel/worldQuadData";
-
-export type { WorldQuadPayload } from "@/lib/voxel/worldQuadData";
 
 export type WorldRegionMeshOptions = {
   size: VoxelPoint;

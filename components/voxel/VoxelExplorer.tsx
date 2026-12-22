@@ -36,7 +36,8 @@ import {
   renderExplorerBloomOverlay,
   setExplorerWorldFog,
 } from "@/lib/voxel/explorerLighting";
-import { createVoxelGroupAsync, type VoxelGroup } from "@/lib/voxel/mesh";
+import { createVoxelGroupAsync } from "@/lib/voxel/mesh";
+import type { VoxelGroup } from "@/lib/voxel/meshTypes";
 import { createVoxelWorldScene, isVoxelWorldScene } from "@/lib/voxel/worldScene";
 import { renderWorldQuadDepth } from "@/lib/voxel/worldQuadGeometry";
 import {

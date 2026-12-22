@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { ATLAS } from "../../../lib/blocks/atlas";
 import { getPalette } from "../../../lib/blocks/palettes";
-import type { VoxelMeshPayload } from "../../../lib/voxel/mesh";
+import type { VoxelMeshPayload, WorldQuadPayload, WorldSurfaceTilePage } from "../../../lib/voxel/meshTypes";
 import { packVoxelBlocks } from "../../../lib/voxel/packedBlocks";
 import {
   decodeWorldMeshPayload,
@@ -9,9 +9,8 @@ import {
   getWorldMeshVersion,
   isWorldMeshVersionSupported,
 } from "../../../lib/voxel/worldMesh";
-import { WORLD_QUAD_WORDS, type WorldQuadBucketName, type WorldQuadPayload } from "../../../lib/voxel/worldQuadData";
+import { WORLD_QUAD_WORDS, type WorldQuadBucketName } from "../../../lib/voxel/worldQuadData";
 import { buildWorldRegionGreedyMeshPayload } from "../../../lib/voxel/worldRegionMesh";
-import type { WorldSurfaceTilePage } from "../../../lib/voxel/worldSurfaceTiles";
 
 const MAGIC_V1 = 0x4d425131;
 const MAGIC_V2 = 0x4d425132;

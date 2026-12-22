@@ -7,7 +7,7 @@ import {
 import { packVoxelBlocks } from "../../../lib/voxel/packedBlocks";
 import { createVoxelMeshFacts } from "../../../lib/voxel/meshFacts";
 import { getPalette } from "../../../lib/blocks/palettes";
-import type { SerializedMeshBucket } from "../../../lib/voxel/mesh";
+import type { SerializedMeshBucket } from "../../../lib/voxel/meshBuckets";
 
 function testWorkerMeshingVariousMaterials() {
   const palette = getPalette("simple");

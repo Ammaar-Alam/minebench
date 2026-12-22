@@ -1,5 +1,5 @@
 import { decodeBinaryVoxelBuild, readBinaryVoxelBuildHeader } from "./binaryBuild";
-import type { VoxelMeshPayload } from "./mesh";
+import type { VoxelMeshPayload } from "./meshTypes";
 import {
   createPackedVoxelBlocks,
   isPackedVoxelBlocks,

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { packWorldSurfaceTiles, type WorldSurfaceTilePage } from "../../../lib/voxel/worldSurfaceTiles";
+import { packWorldSurfaceTiles } from "../../../lib/voxel/worldSurfaceTiles";
+import type { WorldSurfaceTilePage } from "../../../lib/voxel/meshTypes";
 import { WORLD_QUAD_WORDS } from "../../../lib/voxel/worldQuadData";
 
 const UNIT = 1 | (1 << 10);

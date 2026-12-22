@@ -1,3 +1,4 @@
+import type { WorldSurfaceTilePage } from "@/lib/voxel/meshTypes";
 import {
   packWorldQuadPosition,
   packWorldQuadSize,
@@ -17,13 +18,6 @@ const PAGE_TEXELS = PAGE_WIDTH * PAGE_WIDTH;
 const UNIT_DIMENSIONS = 1 | (1 << 10);
 const COORD_MASK = 0x3ff;
 const PACKED_FLAG_MASK = 0x7ff;
-
-export type WorldSurfaceTilePage = {
-  quads: Uint32Array;
-  texels: Uint32Array;
-  width: number;
-  height: number;
-};
 
 export function packWorldSurfaceTiles(
   opaque: Uint32Array | null,

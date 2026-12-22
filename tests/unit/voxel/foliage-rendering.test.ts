@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { getPalette } from "../../../lib/blocks/palettes";
-import { createVoxelGroupAsync, createVoxelGroupFromMeshPayload, type VoxelGroup } from "../../../lib/voxel/mesh";
+import { createVoxelGroupAsync, createVoxelGroupFromMeshPayload } from "../../../lib/voxel/mesh";
+import type { VoxelGroup } from "../../../lib/voxel/meshTypes";
 import { buildMeshPayload } from "../../../lib/voxel/mesh.worker";
 import { packVoxelBlocks } from "../../../lib/voxel/packedBlocks";
 import { buildWorldRegionGreedyMeshPayload } from "../../../lib/voxel/worldRegionMesh";
