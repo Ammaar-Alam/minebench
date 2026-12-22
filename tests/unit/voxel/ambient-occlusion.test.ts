@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { computeFaceAO, computePackedFaceAO, DIRS, SpatialBlockTable } from "../../../lib/voxel/ambientOcclusion";
 import { MAX_VOXEL_COORDINATE } from "../../../lib/voxel/coordinateKeys";
+import { WORLD_QUAD_AO_LEVELS } from "../../../lib/voxel/worldQuadData";
 
 const occluding = new Uint8Array([1, 0]);
 let cases = 0;
@@ -20,8 +21,8 @@ for (const anchor of [0, 20, 1023, MAX_VOXEL_COORDINATE]) {
       };
       const expected = direction.corners.map((corner) => {
         const a = isOccluding(corner.sideA), b = isOccluding(corner.sideB);
-        if (a && b) return 0.58;
-        return 0.58 + ((3 - Number(a) - Number(b) - Number(isOccluding(corner.diag))) / 3) * 0.42;
+        if (a && b) return WORLD_QUAD_AO_LEVELS[0];
+        return WORLD_QUAD_AO_LEVELS[3 - Number(a) - Number(b) - Number(isOccluding(corner.diag))];
       });
       const calls = new Map<string, number>();
       const actual = computeFaceAO(direction, anchor, anchor, anchor, {

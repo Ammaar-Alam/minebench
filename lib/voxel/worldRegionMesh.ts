@@ -1,5 +1,4 @@
 import { ATLAS, hasAtlasKey } from "@/lib/blocks/atlas";
-import { getRenderKind, hasLeafTint } from "@/lib/blocks/registry";
 import { getTextureKey, type Face } from "@/lib/blocks/textures";
 import {
   computePackedFaceAO,
@@ -16,14 +15,17 @@ import type { VoxelPoint } from "@/lib/voxel/types";
 import {
   appendWorldQuad,
   createWorldQuadBucket,
+  meshFrame,
+  packWorldQuadPosition,
+  packWorldQuadSize,
   serializeWorldQuadBucket,
   WORLD_QUAD_FIELD_MAX,
-  WORLD_QUAD_TINT_GRASS,
-  WORLD_QUAD_TINT_LEAVES,
-  WORLD_QUAD_TINT_WATER,
-  WORLD_QUAD_TINT_WHITE,
+  worldQuadAtlasWord,
+  worldQuadBucketFor,
   worldQuadFlipDiagonal,
+  worldQuadTintIndex,
   type WorldQuadBucket,
+  type WorldQuadBucketName,
   type WorldQuadPayload,
   type WorldQuadTintIndex,
 } from "@/lib/voxel/worldQuadData";
@@ -36,7 +38,7 @@ export type WorldRegionMeshOptions = {
 };
 
 type Axis = "x" | "y" | "z";
-type BucketName = "opaque" | "cutout" | "transparent" | "water" | "emissive";
+type BucketName = WorldQuadBucketName;
 
 type PreparedWorldRegionMesh = {
   blocks: PackedVoxelBlocks;
@@ -46,15 +48,8 @@ type PreparedWorldRegionMesh = {
   table: SpatialBlockLookup;
   visibleFaceMasks: Uint8Array;
   filteredBlockCount: number;
-  minX: number;
-  minY: number;
-  minZ: number;
-  maxX: number;
-  maxY: number;
-  maxZ: number;
-  cx: number;
-  cy: number;
-  cz: number;
+  anchor: [number, number, number];
+  bounds: SerializedBuildBounds;
 };
 
 type FacePlane = {
@@ -94,9 +89,7 @@ type TypeMetadata = {
 
 type WorldQuadBuckets = Record<BucketName, WorldQuadBucket>;
 
-const WATER_BLOCK_ID = "water";
 const INVALID_TYPE = 0xffff;
-const ATLAS_PIXEL_MAX = 0xffff;
 const DENSE_LOOKUP_MAX_BYTES = 96 * 1024 * 1024;
 
 type WorldRegionBlockTable = SpatialBlockLookup & {
@@ -246,52 +239,6 @@ function tableCoordinate(value: number): number {
   return value + 1;
 }
 
-function buildBounds(prepared: PreparedWorldRegionMesh): SerializedBuildBounds {
-  const min: [number, number, number] = [
-    prepared.minX - prepared.cx,
-    prepared.minY - prepared.cy,
-    prepared.minZ - prepared.cz,
-  ];
-  const max: [number, number, number] = [
-    prepared.maxX - prepared.cx + 1,
-    prepared.maxY - prepared.cy + 1,
-    prepared.maxZ - prepared.cz + 1,
-  ];
-  const center: [number, number, number] = [
-    (min[0] + max[0]) / 2,
-    (min[1] + max[1]) / 2,
-    (min[2] + max[2]) / 2,
-  ];
-  const dx = max[0] - center[0];
-  const dy = max[1] - center[1];
-  const dz = max[2] - center[2];
-  return { min, max, center, radius: Math.max(0.001, Math.sqrt(dx * dx + dy * dy + dz * dz)) };
-}
-
-function bucketNameFor(type: string): BucketName {
-  if (type === WATER_BLOCK_ID) return "water";
-  const kind = getRenderKind(type) ?? "opaque";
-  if (kind === "transparent") return "transparent";
-  if (kind === "cutout") return "cutout";
-  if (kind === "emissive") return "emissive";
-  return "opaque";
-}
-
-function bucketFor(name: BucketName, buckets: WorldQuadBuckets): WorldQuadBucket {
-  if (name === "water") return buckets.water;
-  if (name === "transparent") return buckets.transparent;
-  if (name === "cutout") return buckets.cutout;
-  if (name === "emissive") return buckets.emissive;
-  return buckets.opaque;
-}
-
-function tintIndexFor(blockType: string, face: Face): WorldQuadTintIndex {
-  if (hasLeafTint(blockType)) return WORLD_QUAD_TINT_LEAVES;
-  if (blockType === WATER_BLOCK_ID) return WORLD_QUAD_TINT_WATER;
-  if (blockType === "grass_block" && face === "up") return WORLD_QUAD_TINT_GRASS;
-  return WORLD_QUAD_TINT_WHITE;
-}
-
 function axisIndex(axis: Axis): CoordIndex {
   if (axis === "x") return 0;
   if (axis === "y") return 1;
@@ -338,29 +285,22 @@ function facePlaneSpec(face: Face): { axis: CoordIndex; offset: 0 | 1 } {
 function atlasWordFor(textureKey: string, bucket: BucketName): number | null {
   if (bucket === "water") return 0;
   if (!hasAtlasKey(textureKey)) return null;
-  const atlasEntry = ATLAS.keys[textureKey];
-  const u0 = atlasEntry.x;
-  const v0 = ATLAS.atlasHeight - atlasEntry.y - atlasEntry.h;
-  if (
-    !Number.isInteger(u0) || !Number.isInteger(v0) ||
-    u0 < 0 || v0 < 0 || u0 > ATLAS_PIXEL_MAX || v0 > ATLAS_PIXEL_MAX
-  ) {
-    throw new Error("World region mesh atlas coordinates exceed compact quad fields");
-  }
-  return (u0 | (v0 << 16)) >>> 0;
+  const atlasWord = worldQuadAtlasWord(ATLAS.keys[textureKey]);
+  if (atlasWord === null) throw new Error("World region mesh atlas coordinates exceed compact quad fields");
+  return atlasWord;
 }
 
 function buildTypeMetadata(typeNames: readonly string[], allowed: ReadonlySet<string>, size: VoxelPoint): Array<TypeMetadata | null> {
   return typeNames.map((type) => {
     if (!allowed.has(type)) return null;
-    const bucket = bucketNameFor(type);
+    const bucket = worldQuadBucketFor(type);
     return {
       faces: DIRS.map((direction, directionIndex) => {
         const textureKey = getTextureKey(type, direction.face);
         const axes = faceAxes(direction.face, bucket);
         const dimensions = faceDimensions(direction.face, size, bucket);
         const plane = facePlaneSpec(direction.face);
-        const tintIndex = tintIndexFor(type, direction.face);
+        const tintIndex = worldQuadTintIndex(type, direction.face);
         return {
           direction,
           directionIndex,
@@ -405,9 +345,9 @@ function appendFaceRect(
   assertQuadSpan("height", height);
 
   appendWorldQuad(
-    bucketFor(plane.bucket, buckets),
-    (plane.plane | (u << 10) | (v << 20)) >>> 0,
-    (width | (height << 10) | (plane.directionIndex << 20)) >>> 0,
+    buckets[plane.bucket],
+    packWorldQuadPosition(plane.plane, u, v),
+    packWorldQuadSize(width, height, plane.directionIndex),
     plane.atlasWord,
     (plane.tintIndex | (plane.packedAoByte << 2) | (plane.flipDiagonal << 10)) >>> 0,
   );
@@ -532,10 +472,7 @@ function prepareWorldRegionMesh(
     filteredBlockCount += 1;
   }
 
-  if (!Number.isFinite(minX)) {
-    minX = minY = minZ = 0;
-    maxX = maxY = maxZ = 0;
-  }
+  const frame = meshFrame(minX, minY, minZ, maxX, maxY, maxZ);
 
   return {
     blocks,
@@ -545,15 +482,8 @@ function prepareWorldRegionMesh(
     table,
     visibleFaceMasks,
     filteredBlockCount,
-    minX,
-    minY,
-    minZ,
-    maxX,
-    maxY,
-    maxZ,
-    cx: (minX + maxX + 1) / 2,
-    cy: minY,
-    cz: (minZ + maxZ + 1) / 2,
+    anchor: frame.anchor,
+    bounds: frame.bounds,
   };
 }
 
@@ -661,7 +591,7 @@ export function buildWorldRegionGreedyMeshPayload(
   for (const plane of planes.values()) appendMergedPlane(buckets, plane, opts.size);
 
   const worldQuads: WorldQuadPayload = {
-    anchor: [prepared.cx, prepared.cy, prepared.cz],
+    anchor: prepared.anchor,
     opaque: serializeWorldQuadBucket(buckets.opaque),
     cutout: serializeWorldQuadBucket(buckets.cutout),
     transparent: serializeWorldQuadBucket(buckets.transparent),
@@ -675,7 +605,7 @@ export function buildWorldRegionGreedyMeshPayload(
     transparent: null,
     water: null,
     emissive: null,
-    bounds: buildBounds(prepared),
+    bounds: prepared.bounds,
     filteredBlockCount: prepared.filteredBlockCount,
     worldQuads,
   } as VoxelMeshPayload & { worldQuads: WorldQuadPayload };

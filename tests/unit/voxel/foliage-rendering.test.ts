@@ -6,6 +6,7 @@ import { buildMeshPayload } from "../../../lib/voxel/mesh.worker";
 import { packVoxelBlocks } from "../../../lib/voxel/packedBlocks";
 import { buildWorldRegionGreedyMeshPayload } from "../../../lib/voxel/worldRegionMesh";
 import { WORLD_QUAD_TINT_LEAVES, WORLD_QUAD_TINT_WHITE, WORLD_QUAD_TINTS } from "../../../lib/voxel/worldQuadData";
+import { decodeWorldMeshPayload, encodeWorldMeshPayload } from "../../../lib/voxel/worldMesh";
 import { createVoxelWorldScene } from "../../../lib/voxel/worldScene";
 
 const palette = getPalette("advanced");
@@ -60,7 +61,9 @@ async function main() {
     for (let offset = 0; offset < savedWords.length; offset += 4) savedWords[offset + 3] &= ~3;
     const savedGeometry = savedWords.slice();
     compact.worldQuads!.cutout = savedWords;
-    const mixed = createVoxelGroupFromMeshPayload(compact, new THREE.Texture());
+    const saved = decodeWorldMeshPayload(encodeWorldMeshPayload(compact));
+    const correctedWords = saved.worldQuads!.cutout!;
+    const mixed = createVoxelGroupFromMeshPayload(saved, new THREE.Texture());
     try {
       for (const [name, model] of [["local", local], ["uniform", uniform]] as const) {
         const geometry = leafMesh(model).geometry;
@@ -69,14 +72,14 @@ async function main() {
       }
       const mesh = leafMesh(mixed);
       assert.equal((mesh.customDepthMaterial as THREE.MeshDepthMaterial).alphaTest, 0.45, `${id} depth pass retains cutout alpha`);
-      for (let offset = 0; offset < savedWords.length; offset += 1) {
-        assert.equal(savedWords[offset], offset % 4 === 3 ? savedGeometry[offset] | tintIndex : savedGeometry[offset],
+      for (let offset = 0; offset < correctedWords.length; offset += 1) {
+        assert.equal(correctedWords[offset], offset % 4 === 3 ? savedGeometry[offset] | tintIndex : savedGeometry[offset],
           `${id} saved mesh changes only its tint bits`);
       }
       const textureData = (mesh.geometry.userData.worldQuadTexture as THREE.DataTexture).image.data;
       assert.ok(textureData instanceof Uint32Array);
-      assert.deepEqual(Array.from(textureData.slice(0, savedWords.length)),
-        Array.from(savedWords), `${id} uploads the corrected saved tint`);
+      assert.deepEqual(Array.from(textureData.slice(0, correctedWords.length)),
+        Array.from(correctedWords), `${id} uploads the corrected saved tint`);
     } finally {
       local.dispose();
       uniform.dispose();

@@ -1,4 +1,5 @@
 import type { Face } from "@/lib/blocks/textures";
+import { WORLD_QUAD_AO_LEVELS } from "@/lib/voxel/worldQuadData";
 import {
   encodeVoxelPositionKey,
   hashVoxelPositionKey,
@@ -355,30 +356,15 @@ export function computePackedFaceAO(
     (cornerLevel(d.corners[3], ox, oy, oz, table, materialOccluding, sideBFirst ? a1 : a0, sideBFirst ? b0 : b1) << 6);
 }
 
-const AO_FACTORS = [0, 1, 2, 3].map((level) => 0.58 + (level / 3) * 0.42);
-
 export function computeFaceAO(
   d: Direction, bx: number, by: number, bz: number,
   table: SpatialBlockLookup, materialOccluding: Uint8Array,
 ): readonly [number, number, number, number] {
   const packed = computePackedFaceAO(d, bx, by, bz, table, materialOccluding);
-  return [AO_FACTORS[packed & 3]!, AO_FACTORS[(packed >>> 2) & 3]!, AO_FACTORS[(packed >>> 4) & 3]!, AO_FACTORS[packed >>> 6]!];
-}
-
-export function canBlockEmitAnyFace(
-  x: number,
-  y: number,
-  z: number,
-  typeId: number,
-  table: SpatialBlockLookup,
-  materialOccluding: Uint8Array,
-): boolean {
-  for (const d of DIRS) {
-    const neighborTypeId = table.get(x + d.dx, y + d.dy, z + d.dz);
-    if (neighborTypeId === -1) return true;
-    if (neighborTypeId === typeId) continue;
-    if (materialOccluding[neighborTypeId] === 1) continue;
-    return true;
-  }
-  return false;
+  return [
+    WORLD_QUAD_AO_LEVELS[packed & 3],
+    WORLD_QUAD_AO_LEVELS[(packed >>> 2) & 3],
+    WORLD_QUAD_AO_LEVELS[(packed >>> 4) & 3],
+    WORLD_QUAD_AO_LEVELS[packed >>> 6]!,
+  ];
 }

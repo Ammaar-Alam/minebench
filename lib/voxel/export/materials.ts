@@ -1,4 +1,4 @@
-import { getRenderKind } from "@/lib/blocks/registry";
+import { getRenderKind, WATER_BLOCK_ID } from "@/lib/blocks/registry";
 import { getMinecraftBlockState } from "@/lib/voxel/export/blockStates";
 
 export type VoxelExportMaterial = {
@@ -343,7 +343,7 @@ function hexToRgb(hex: number): [number, number, number] {
 export function getVoxelExportMaterial(blockId: string): VoxelExportMaterial {
   const renderKind = getRenderKind(blockId) ?? "opaque";
   const alpha =
-    blockId === "water" ? 0.62 : renderKind === "transparent" ? 0.78 : renderKind === "cutout" ? 0.92 : 1;
+    blockId === WATER_BLOCK_ID ? 0.62 : renderKind === "transparent" ? 0.78 : renderKind === "cutout" ? 0.92 : 1;
   const rgb = hexToRgb(BLOCK_COLORS[blockId] ?? 0x9aa0a6);
   const emissive =
     renderKind === "emissive"

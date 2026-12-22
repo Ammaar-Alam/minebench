@@ -1,4 +1,14 @@
-import { WORLD_QUAD_WORDS } from "@/lib/voxel/worldQuadData";
+import {
+  packWorldQuadPosition,
+  packWorldQuadSize,
+  WORLD_QUAD_WORDS,
+  worldQuadFace,
+  worldQuadHeight,
+  worldQuadPlane,
+  worldQuadU,
+  worldQuadV,
+  worldQuadWidth,
+} from "@/lib/voxel/worldQuadData";
 
 const TILE_SIZE = 16;
 const TILE_AXIS = 1024 / TILE_SIZE;
@@ -41,12 +51,12 @@ export function packWorldSurfaceTiles(
     if (packableReferenceCount(opaque, offset) > 0) {
       const word0 = opaque[offset]!;
       const word1 = opaque[offset + 1]!;
-      const face = (word1 >>> 20) & 0x7;
-      const plane = word0 & COORD_MASK;
-      const u0 = (word0 >>> 10) & COORD_MASK;
-      const v0 = (word0 >>> 20) & COORD_MASK;
-      const u1 = u0 + (word1 & COORD_MASK) - 1;
-      const v1 = v0 + ((word1 >>> 10) & COORD_MASK) - 1;
+      const face = worldQuadFace(word1);
+      const plane = worldQuadPlane(word0);
+      const u0 = worldQuadU(word0);
+      const v0 = worldQuadV(word0);
+      const u1 = u0 + worldQuadWidth(word1) - 1;
+      const v1 = v0 + worldQuadHeight(word1) - 1;
       for (let tileU = Math.floor(u0 / TILE_SIZE); tileU <= Math.floor(u1 / TILE_SIZE); tileU += 1) {
         for (let tileV = Math.floor(v0 / TILE_SIZE); tileV <= Math.floor(v1 / TILE_SIZE); tileV += 1) {
           sorted[packed++] = tileKey(face, plane, tileU, tileV) * stride + offset / WORLD_QUAD_WORDS;
@@ -119,7 +129,7 @@ export function packWorldSurfaceTiles(
       pageTexels[pageUsed + row] = ((row * width) << 16) | mask;
       pageTexels.set(cells.subarray(cellOffset, cellOffset + width), pageUsed + height + row * width);
     }
-    appendQuad(plane | (u << 10) | (v << 20), width | (height << 10) | (face << 20), pageUsed);
+    appendQuad(packWorldQuadPosition(plane, u, v), packWorldQuadSize(width, height, face), pageUsed);
     pageUsed += wordCount;
   };
 
@@ -154,10 +164,10 @@ export function packWorldSurfaceTiles(
     const tileU = Math.floor(key / TILE_AXIS) % TILE_AXIS;
     const word0 = opaque[offset]!;
     const word1 = opaque[offset + 1]!;
-    const sourceU = (word0 >>> 10) & COORD_MASK;
-    const sourceV = (word0 >>> 20) & COORD_MASK;
-    const sourceMaxU = sourceU + (word1 & COORD_MASK) - 1;
-    const sourceMaxV = sourceV + ((word1 >>> 10) & COORD_MASK) - 1;
+    const sourceU = worldQuadU(word0);
+    const sourceV = worldQuadV(word0);
+    const sourceMaxU = sourceU + worldQuadWidth(word1) - 1;
+    const sourceMaxV = sourceV + worldQuadHeight(word1) - 1;
     const localMinU = Math.max(sourceU, tileU * TILE_SIZE) - tileU * TILE_SIZE;
     const localMinV = Math.max(sourceV, tileV * TILE_SIZE) - tileV * TILE_SIZE;
     const localMaxU = Math.min(sourceMaxU, tileU * TILE_SIZE + TILE_SIZE - 1) - tileU * TILE_SIZE;
@@ -190,16 +200,16 @@ function packableReferenceCount(words: Uint32Array, offset: number): number {
   if (
     (word0 & 0xc0000000) === 0 &&
     (word1 & 0xff800000) === 0 &&
-    ((word1 >>> 20) & 0x7) <= 5 &&
+    worldQuadFace(word1) <= 5 &&
     (word2 & 0xffff) <= COORD_MASK &&
     (word2 >>> 16) <= COORD_MASK &&
     (word3 & ~PACKED_FLAG_MASK) === 0
   ) {
-    const width = word1 & COORD_MASK;
-    const height = (word1 >>> 10) & COORD_MASK;
+    const width = worldQuadWidth(word1);
+    const height = worldQuadHeight(word1);
     const area = width * height;
-    const u = (word0 >>> 10) & COORD_MASK;
-    const v = (word0 >>> 20) & COORD_MASK;
+    const u = worldQuadU(word0);
+    const v = worldQuadV(word0);
     if (width === 0 || height === 0 || u + width > 1024 || v + height > 1024) return 0;
     if ((word1 & 0xfffff) !== UNIT_DIMENSIONS && (area > TILE_SIZE || !hasFlatAo(word3))) return 0;
     return (
@@ -213,15 +223,13 @@ function packableReferenceCount(words: Uint32Array, offset: number): number {
 function maxTileKey(words: Uint32Array, offset: number): number {
   const word0 = words[offset]!;
   const word1 = words[offset + 1]!;
-  const face = (word1 >>> 20) & 0x7;
-  const plane = word0 & COORD_MASK;
-  const u = (word0 >>> 10) & COORD_MASK;
-  const v = (word0 >>> 20) & COORD_MASK;
+  const u = worldQuadU(word0);
+  const v = worldQuadV(word0);
   return tileKey(
-    face,
-    plane,
-    Math.floor((u + (word1 & COORD_MASK) - 1) / TILE_SIZE),
-    Math.floor((v + ((word1 >>> 10) & COORD_MASK) - 1) / TILE_SIZE),
+    worldQuadFace(word1),
+    worldQuadPlane(word0),
+    Math.floor((u + worldQuadWidth(word1) - 1) / TILE_SIZE),
+    Math.floor((v + worldQuadHeight(word1) - 1) / TILE_SIZE),
   );
 }
 

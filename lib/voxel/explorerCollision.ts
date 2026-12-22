@@ -1,3 +1,4 @@
+import { isLiquidBlock, WATER_BLOCK_ID } from "@/lib/blocks/registry";
 import { decodeBinaryVoxelBuild } from "@/lib/voxel/binaryBuild";
 import {
   forEachConcurrent,
@@ -142,7 +143,7 @@ function getChunk(chunks: Map<number, Uint8Array>, key: number): Uint8Array {
 }
 
 function materialIsSolid(type: string): boolean {
-  return type !== "water" && type !== "lava";
+  return !isLiquidBlock(type);
 }
 
 function materialIsSpawnSurface(type: string): boolean {
@@ -284,7 +285,7 @@ function buildLoadedMixedCollisionRegion(region: VoxelWorldMixedRegion, bytes: U
     }
     const type = packed.typeNames[packed.typeIds[i]] ?? "";
     const index = x + region.size.x * (z + region.size.z * y);
-    if (type === "water") {
+    if (type === WATER_BLOCK_ID) {
       setBit(water, index);
       hasWater = true;
     } else if (materialIsSolid(type)) {
@@ -523,7 +524,7 @@ async function createVoxelWorldCollisionWorld(
       const cells = playerCellBounds(transform, position);
       for (const region of nearbyRegions(cells)) {
         if (region.kind === "uniform") {
-          if (region.type === "water" && intersectsBounds(regionCellBounds(region), cells)) return true;
+          if (region.type === WATER_BLOCK_ID && intersectsBounds(regionCellBounds(region), cells)) return true;
         } else {
           const loaded = loadedMixedRegions.get(region.key);
           if (loaded && mixedIntersects(loaded, cells, "water")) return true;
@@ -583,7 +584,7 @@ export async function createExplorerCollisionWorld(
     maxX = Math.max(maxX, x);
     maxY = Math.max(maxY, y);
     maxZ = Math.max(maxZ, z);
-    hasWaterBlocks ||= type === "water";
+    hasWaterBlocks ||= type === WATER_BLOCK_ID;
 
     if ((i + 1) % YIELD_EVERY_BLOCKS === 0) {
       opts?.onProgress?.({ processedBlocks: i + 1, totalBlocks: blockCount * 2 });
@@ -621,7 +622,7 @@ export async function createExplorerCollisionWorld(
     const y = (packed ? packed.positions[i * 3 + 1] : block!.y) - minY;
     const z = (packed ? packed.positions[i * 3 + 2] : block!.z) - minZ;
     const type = packed ? packed.typeNames[packed.typeIds[i]] : block!.type;
-    if (type === "water" && water) {
+    if (type === WATER_BLOCK_ID && water) {
       setBit(getChunk(water, chunkKey(x, y, z)), cellBit(x, y, z));
     } else if (type !== "lava") {
       setBit(getChunk(solids, chunkKey(x, y, z)), cellBit(x, y, z));

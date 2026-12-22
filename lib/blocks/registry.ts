@@ -1,5 +1,7 @@
 import { ADVANCED_PALETTE, BlockDefinition, SIMPLE_PALETTE } from "@/lib/blocks/palettes";
 
+export const WATER_BLOCK_ID = "water";
+
 const defs = new Map<string, BlockDefinition>();
 const tintedLeaves = new Set([
   "oak_leaves", "spruce_leaves", "birch_leaves", "jungle_leaves",
@@ -24,4 +26,9 @@ export function getRenderKind(id: string): BlockDefinition["render"] {
 
 export function hasLeafTint(id: string): boolean {
   return tintedLeaves.has(id);
+}
+
+// players move through liquids instead of standing on them
+export function isLiquidBlock(id: string): boolean {
+  return id === WATER_BLOCK_ID || id === "lava";
 }

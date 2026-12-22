@@ -1,5 +1,5 @@
 import type { SerializedBuildBounds, VoxelMeshPayload } from "./mesh";
-import { WORLD_QUAD_WORDS, type WorldQuadPayload } from "./worldQuadData";
+import { WORLD_QUAD_BUCKET_NAMES, WORLD_QUAD_WORDS, worldQuadHeight, worldQuadWidth, type WorldQuadPayload } from "./worldQuadData";
 import type { WorldSurfaceTilePage } from "./worldSurfaceTiles";
 
 // a mesh payload split into byte planes so gzip sees like values together
@@ -7,7 +7,6 @@ import type { WorldSurfaceTilePage } from "./worldSurfaceTiles";
 const MAGIC = 0x4d425133; // MBQ3
 const HEADER_BYTES = 8;
 const PAGE_WIDTH = 2048;
-const BUCKETS = ["opaque", "cutout", "transparent", "water", "emissive"] as const;
 
 type Metadata = {
   bounds: SerializedBuildBounds;
@@ -41,8 +40,8 @@ function packPage(page: WorldSurfaceTilePage, textureIds: Map<number, number>): 
     positions[index] = page.quads[at]! - (page.quads[at - WORLD_QUAD_WORDS] ?? 0);
     const size = (sizes[index] = page.quads[at + 1]!);
     const start = page.quads[at + 2]!;
-    const width = size & 1023;
-    const height = (size >>> 10) & 1023;
+    const width = worldQuadWidth(size);
+    const height = worldQuadHeight(size);
     for (let row = 0; row < height; row += 1) {
       if (page.texels[start + row] !== rowHeader(row, width)) throw new Error("Mesh artifact surfaces must be solid");
     }
@@ -58,7 +57,7 @@ function packPage(page: WorldSurfaceTilePage, textureIds: Map<number, number>): 
 
 function unpackPage(positions: Uint32Array, sizes: Uint32Array, cells: Uint32Array, textures: number[]): WorldSurfaceTilePage {
   const quads = new Uint32Array(positions.length * WORLD_QUAD_WORDS);
-  const rows = sizes.reduce((total, size) => total + ((size >>> 10) & 1023), 0);
+  const rows = sizes.reduce((total, size) => total + worldQuadHeight(size), 0);
   const height = Math.ceil((rows + cells.length) / PAGE_WIDTH);
   const texels = new Uint32Array(PAGE_WIDTH * height);
   let position = 0;
@@ -70,8 +69,8 @@ function unpackPage(positions: Uint32Array, sizes: Uint32Array, cells: Uint32Arr
     quads[at] = position;
     quads[at + 1] = size;
     quads[at + 2] = used;
-    const width = size & 1023;
-    const quadRows = (size >>> 10) & 1023;
+    const width = worldQuadWidth(size);
+    const quadRows = worldQuadHeight(size);
     for (let row = 0; row < quadRows; row += 1) texels[used++] = rowHeader(row, width);
     for (const end = cell + width * quadRows; cell < end; cell += 1) {
       texels[used++] = textures[cells[cell]! & 0xffff]! | ((cells[cell]! >>> 16) << 22);
@@ -85,7 +84,7 @@ export function encodeMeshArtifact({ worldQuads, bounds, filteredBlockCount }: V
   const { anchor, surfaces = [], transparentDepth: depth } = worldQuads;
   const textureIds = new Map<number, number>();
   const columns = [
-    ...[...BUCKETS.map((name) => worldQuads[name]), depth?.quads].map((quads) => transpose(quads, WORLD_QUAD_WORDS)),
+    ...[...WORLD_QUAD_BUCKET_NAMES.map((name) => worldQuads[name]), depth?.quads].map((quads) => transpose(quads, WORLD_QUAD_WORDS)),
     ...[...surfaces, ...(depth?.surfaces ?? [])].flatMap((page) => packPage(page, textureIds)),
   ];
   const metadata: Metadata = {
@@ -132,7 +131,7 @@ export function decodeMeshArtifact(bytes: Uint8Array): VoxelMeshPayload {
     return column;
   });
   const quads = columns
-    .splice(0, BUCKETS.length + 1)
+    .splice(0, WORLD_QUAD_BUCKET_NAMES.length + 1)
     .map((column) => (column.length > 0 ? transpose(column, column.length / WORLD_QUAD_WORDS) : null));
   const pages: WorldSurfaceTilePage[] = [];
   for (let index = 0; index < columns.length; index += 3) {
@@ -141,9 +140,9 @@ export function decodeMeshArtifact(bytes: Uint8Array): VoxelMeshPayload {
   const surfaces = pages.splice(0, metadata.surfaces);
   const worldQuads = {
     anchor: metadata.anchor,
-    ...Object.fromEntries(BUCKETS.map((name, index) => [name, quads[index]])),
+    ...Object.fromEntries(WORLD_QUAD_BUCKET_NAMES.map((name, index) => [name, quads[index]])),
     ...(surfaces.length > 0 ? { surfaces } : {}),
-    ...(metadata.depth ? { transparentDepth: { quads: quads[BUCKETS.length], surfaces: pages } } : {}),
+    ...(metadata.depth ? { transparentDepth: { quads: quads[WORLD_QUAD_BUCKET_NAMES.length], surfaces: pages } } : {}),
   } as WorldQuadPayload;
   const { bounds, filteredBlockCount } = metadata;
   return { opaque: null, cutout: null, transparent: null, water: null, emissive: null, bounds, filteredBlockCount, worldQuads };

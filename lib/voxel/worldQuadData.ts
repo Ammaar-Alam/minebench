@@ -1,6 +1,11 @@
+import { ATLAS } from "@/lib/blocks/atlas";
+import { getRenderKind, hasLeafTint, WATER_BLOCK_ID } from "@/lib/blocks/registry";
+import type { Face } from "@/lib/blocks/textures";
+import type { SerializedBuildBounds } from "@/lib/voxel/mesh";
 import type { WorldSurfaceTilePage } from "@/lib/voxel/worldSurfaceTiles";
 
-export type WorldQuadBucketName = "opaque" | "cutout" | "transparent" | "water" | "emissive";
+export const WORLD_QUAD_BUCKET_NAMES = ["opaque", "cutout", "transparent", "water", "emissive"] as const;
+export type WorldQuadBucketName = (typeof WORLD_QUAD_BUCKET_NAMES)[number];
 export type WorldQuadTintIndex = 0 | 1 | 2 | 3;
 export type WorldQuadAnchor = [number, number, number];
 
@@ -32,6 +37,7 @@ export const WORLD_QUAD_TINT_LEAVES: WorldQuadTintIndex = 1;
 export const WORLD_QUAD_TINT_GRASS: WorldQuadTintIndex = 2;
 export const WORLD_QUAD_TINT_WATER: WorldQuadTintIndex = 3;
 export const WORLD_QUAD_AO_LEVELS = [0.58, 0.72, 0.86, 1] as const;
+const ATLAS_PIXEL_MAX = 0xffff;
 
 const INITIAL_QUADS = 512;
 const COLOR_UNIT = 255;
@@ -62,6 +68,93 @@ export const WORLD_QUAD_TINTS: readonly Tint[] = [
   hexToLinearRgb(0x7fb238),
   hexToLinearRgb(0x3f76e4),
 ];
+
+export function worldQuadTintIndex(blockType: string, face: Face): WorldQuadTintIndex {
+  if (hasLeafTint(blockType)) return WORLD_QUAD_TINT_LEAVES;
+  if (blockType === WATER_BLOCK_ID) return WORLD_QUAD_TINT_WATER;
+  if (blockType === "grass_block" && face === "up") return WORLD_QUAD_TINT_GRASS;
+  return WORLD_QUAD_TINT_WHITE;
+}
+
+// water draws in its own bucket whatever its render kind
+export function worldQuadBucketFor(blockType: string): WorldQuadBucketName {
+  return blockType === WATER_BLOCK_ID ? "water" : getRenderKind(blockType) ?? "opaque";
+}
+
+// null when the tile origin does not fit the two 16-bit halves of the word
+export function worldQuadAtlasWord(tile: { x: number; y: number; h: number }): number | null {
+  const u0 = tile.x;
+  const v0 = ATLAS.atlasHeight - tile.y - tile.h;
+  if (
+    !Number.isInteger(u0) || !Number.isInteger(v0) ||
+    u0 < 0 || v0 < 0 || u0 > ATLAS_PIXEL_MAX || v0 > ATLAS_PIXEL_MAX
+  ) return null;
+  return (u0 | (v0 << 16)) >>> 0;
+}
+
+// meshes are anchored on the floor of their blocks, centered on x and z
+export function meshFrame(
+  minX: number,
+  minY: number,
+  minZ: number,
+  maxX: number,
+  maxY: number,
+  maxZ: number,
+): { anchor: WorldQuadAnchor; bounds: SerializedBuildBounds } {
+  if (!Number.isFinite(minX)) {
+    minX = minY = minZ = 0;
+    maxX = maxY = maxZ = 0;
+  }
+  const anchor: WorldQuadAnchor = [(minX + maxX + 1) / 2, minY, (minZ + maxZ + 1) / 2];
+  const min: [number, number, number] = [minX - anchor[0], minY - anchor[1], minZ - anchor[2]];
+  const max: [number, number, number] = [maxX - anchor[0] + 1, maxY - anchor[1] + 1, maxZ - anchor[2] + 1];
+  const center: [number, number, number] = [
+    (min[0] + max[0]) / 2,
+    (min[1] + max[1]) / 2,
+    (min[2] + max[2]) / 2,
+  ];
+  const dx = max[0] - center[0];
+  const dy = max[1] - center[1];
+  const dz = max[2] - center[2];
+  return { anchor, bounds: { min, max, center, radius: Math.max(0.001, Math.sqrt(dx * dx + dy * dy + dz * dz)) } };
+}
+
+// word0 holds plane, u and v, word1 width, height and face, ten bits each
+export function packWorldQuadPosition(plane: number, u: number, v: number): number {
+  return (plane | (u << 10) | (v << 20)) >>> 0;
+}
+
+export function packWorldQuadSize(width: number, height: number, face: number): number {
+  return (width | (height << 10) | (face << 20)) >>> 0;
+}
+
+export function worldQuadPlane(word0: number): number {
+  return word0 & WORLD_QUAD_FIELD_MAX;
+}
+
+export function worldQuadU(word0: number): number {
+  return (word0 >>> 10) & WORLD_QUAD_FIELD_MAX;
+}
+
+export function worldQuadV(word0: number): number {
+  return (word0 >>> 20) & WORLD_QUAD_FIELD_MAX;
+}
+
+export function worldQuadWidth(word1: number): number {
+  return word1 & WORLD_QUAD_FIELD_MAX;
+}
+
+export function worldQuadHeight(word1: number): number {
+  return (word1 >>> 10) & WORLD_QUAD_FIELD_MAX;
+}
+
+export function worldQuadFace(word1: number): number {
+  return (word1 >>> 20) & 0x7;
+}
+
+export function worldQuadTint(word3: number): WorldQuadTintIndex {
+  return (word3 & 3) as WorldQuadTintIndex;
+}
 
 function colorByte(tintIndex: WorldQuadTintIndex, aoLevel: number, channel: 0 | 1 | 2): number {
   return Math.round(clamp01(WORLD_QUAD_TINTS[tintIndex]![channel] * WORLD_QUAD_AO_LEVELS[aoLevel]!) * COLOR_UNIT);

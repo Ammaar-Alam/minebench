@@ -1,7 +1,19 @@
 import { ATLAS } from "@/lib/blocks/atlas";
+import { hasLeafTint } from "@/lib/blocks/registry";
 import type { SerializedBuildBounds, VoxelMeshPayload } from "@/lib/voxel/mesh";
 import {
+  WORLD_QUAD_BUCKET_NAMES,
+  WORLD_QUAD_TINT_LEAVES,
+  WORLD_QUAD_TINT_WHITE,
   WORLD_QUAD_WORDS,
+  worldQuadAtlasWord,
+  worldQuadFace,
+  worldQuadHeight,
+  worldQuadPlane,
+  worldQuadTint,
+  worldQuadU,
+  worldQuadV,
+  worldQuadWidth,
   type WorldQuadBucketName,
   type WorldQuadPayload,
 } from "@/lib/voxel/worldQuadData";
@@ -17,7 +29,6 @@ const SURFACE_PAGE_WIDTH = 2048;
 const MAX_SURFACE_PAGE_HEIGHT = 2048;
 const MAX_BODY_WORDS = Math.floor(Number.MAX_SAFE_INTEGER / 4);
 const COORD_MASK = 0x3ff;
-const BUCKET_NAMES = ["opaque", "cutout", "transparent", "water", "emissive"] as const;
 const EPSILON = 1e-6;
 const ENCODER = new TextEncoder();
 const DECODER = new TextDecoder();
@@ -52,6 +63,10 @@ type WorldMeshMetadata = {
   surfacePages: SurfacePageMetadata[];
   transparentDepth?: TransparentDepthMetadata;
 };
+
+const LEAF_ATLAS_WORDS = new Set(Object.entries(ATLAS.keys)
+  .filter(([key]) => hasLeafTint(key))
+  .map(([, tile]) => worldQuadAtlasWord(tile)));
 
 let versionPromise: Promise<string> | null = null;
 let atlasHashPromise: Promise<string> | null = null;
@@ -98,18 +113,8 @@ function atlasWordSet(): Set<number> {
   if (atlasWords) return atlasWords;
   atlasWords = new Set();
   for (const entry of Object.values(ATLAS.keys)) {
-    const u0 = entry.x;
-    const v0 = ATLAS.atlasHeight - entry.y - entry.h;
-    if (
-      Number.isInteger(u0) &&
-      Number.isInteger(v0) &&
-      u0 >= 0 &&
-      v0 >= 0 &&
-      u0 <= 0xffff &&
-      v0 <= 0xffff
-    ) {
-      atlasWords.add((u0 | (v0 << 16)) >>> 0);
-    }
+    const atlasWord = worldQuadAtlasWord(entry);
+    if (atlasWord !== null) atlasWords.add(atlasWord);
   }
   return atlasWords;
 }
@@ -166,7 +171,7 @@ function readBounds(value: unknown): SerializedBuildBounds {
 function readBucketWordLengths(value: unknown): BucketWordLengths {
   assertWorldMesh(isRecord(value), "bucket lengths must be an object");
   const lengths = {} as BucketWordLengths;
-  for (const name of BUCKET_NAMES) {
+  for (const name of WORLD_QUAD_BUCKET_NAMES) {
     const length = value[name];
     assertNonNegativeSafeInt(length, `${name} word length`);
     assertWorldMesh(length % WORLD_QUAD_WORDS === 0, `${name} word length must align to quads`);
@@ -308,12 +313,12 @@ function validateBucket(
     if ((word1 & 0xff800000) !== 0) invalidWorldMesh(`${bucket} quad has unsupported size bits`);
     if ((word3 & 0xfffff800) !== 0) invalidWorldMesh(`${bucket} quad has unsupported color bits`);
 
-    const plane = word0 & COORD_MASK;
-    const u = (word0 >>> 10) & COORD_MASK;
-    const v = (word0 >>> 20) & COORD_MASK;
-    const width = word1 & COORD_MASK;
-    const height = (word1 >>> 10) & COORD_MASK;
-    const direction = (word1 >>> 20) & 0x7;
+    const plane = worldQuadPlane(word0);
+    const u = worldQuadU(word0);
+    const v = worldQuadV(word0);
+    const width = worldQuadWidth(word1);
+    const height = worldQuadHeight(word1);
+    const direction = worldQuadFace(word1);
     if (direction > 5) invalidWorldMesh(`${bucket} quad direction is invalid`);
     if (width === 0 || height === 0) invalidWorldMesh(`${bucket} quad extent must be nonzero`);
     if (bucket === "water") {
@@ -352,12 +357,12 @@ function validateSurfacePage(page: WorldSurfaceTilePage, bounds: RawMeshBounds, 
     if ((word1 & 0xff800000) !== 0) invalidWorldMesh(`surface page ${pageIndex} quad has unsupported size bits`);
     if (word3 !== 0) invalidWorldMesh(`surface page ${pageIndex} quad has unsupported reserved bits`);
 
-    const plane = word0 & COORD_MASK;
-    const u = (word0 >>> 10) & COORD_MASK;
-    const v = (word0 >>> 20) & COORD_MASK;
-    const width = word1 & COORD_MASK;
-    const height = (word1 >>> 10) & COORD_MASK;
-    const direction = (word1 >>> 20) & 0x7;
+    const plane = worldQuadPlane(word0);
+    const u = worldQuadU(word0);
+    const v = worldQuadV(word0);
+    const width = worldQuadWidth(word1);
+    const height = worldQuadHeight(word1);
+    const direction = worldQuadFace(word1);
     if (direction > 5) invalidWorldMesh(`surface page ${pageIndex} quad direction is invalid`);
     if (width === 0 || width > 16 || height === 0 || height > 16) {
       invalidWorldMesh(`surface page ${pageIndex} quad extent is invalid`);
@@ -416,7 +421,7 @@ function metadataForPayload(payload: VoxelMeshPayload & { worldQuads: WorldQuadP
     bounds: payload.bounds,
     filteredBlockCount: payload.filteredBlockCount,
     bucketWordLengths: Object.fromEntries(
-      BUCKET_NAMES.map((name) => [name, payload.worldQuads[name]?.length ?? 0]),
+      WORLD_QUAD_BUCKET_NAMES.map((name) => [name, payload.worldQuads[name]?.length ?? 0]),
     ),
     surfacePages: surfaces.map((page) => ({
       quadWordLength: page.quads.length,
@@ -435,7 +440,7 @@ function metadataForPayload(payload: VoxelMeshPayload & { worldQuads: WorldQuadP
     } : undefined,
   }, RENDERER_VERSION);
   const bounds = rawBounds(metadata);
-  for (const name of BUCKET_NAMES) validateBucket(name, payload.worldQuads[name], bounds);
+  for (const name of WORLD_QUAD_BUCKET_NAMES) validateBucket(name, payload.worldQuads[name], bounds);
   validateSurfacePages(surfaces, bounds);
   if (transparentDepth) {
     assertWorldMesh(
@@ -465,7 +470,7 @@ function addWordLength(total: number, length: number, label: string): number {
 
 function totalBodyWords(metadata: WorldMeshMetadata): number {
   let total = 0;
-  for (const name of BUCKET_NAMES) total = addWordLength(total, metadata.bucketWordLengths[name], "bucket");
+  for (const name of WORLD_QUAD_BUCKET_NAMES) total = addWordLength(total, metadata.bucketWordLengths[name], "bucket");
   for (let index = 0; index < metadata.surfacePages.length; index += 1) {
     const page = metadata.surfacePages[index]!;
     total = addWordLength(total, page.quadWordLength, `surface page ${index}`);
@@ -501,7 +506,7 @@ export function encodeWorldMeshPayload(payload: VoxelMeshPayload): Uint8Array {
   bytes.set(metadataBytes, HEADER_BYTES);
 
   let offset = HEADER_BYTES + metadataBytes.byteLength;
-  for (const name of BUCKET_NAMES) {
+  for (const name of WORLD_QUAD_BUCKET_NAMES) {
     const words = payload.worldQuads[name];
     if (!words) continue;
     bytes.set(new Uint8Array(words.buffer, words.byteOffset, words.byteLength), offset);
@@ -574,9 +579,17 @@ export function decodeWorldMeshPayload(bytes: Uint8Array): VoxelMeshPayload {
 
   const worldQuads = { anchor: metadata.anchor } as WorldQuadPayload;
   let offset = bodyOffset;
-  for (const name of BUCKET_NAMES) {
+  for (const name of WORLD_QUAD_BUCKET_NAMES) {
     const words = readUint32Bucket(bytes, offset, metadata.bucketWordLengths[name]);
     validateBucket(name, words, bounds);
+    if (name === "cutout" && words) {
+      // saved meshes can predate advanced foliage tint support
+      for (let index = 0; index < words.length; index += WORLD_QUAD_WORDS) {
+        if (worldQuadTint(words[index + 3]!) === WORLD_QUAD_TINT_WHITE && LEAF_ATLAS_WORDS.has(words[index + 2]!)) {
+          words[index + 3] = (words[index + 3]! & ~3) | WORLD_QUAD_TINT_LEAVES;
+        }
+      }
+    }
     worldQuads[name] = words;
     offset += metadata.bucketWordLengths[name] * 4;
   }

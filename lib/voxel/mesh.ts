@@ -23,8 +23,8 @@ import {
   type MeshWorkerResponse,
 } from "@/lib/voxel/mesh.worker";
 import type { WorldRegionMeshOptions } from "@/lib/voxel/worldRegionMesh";
-import { WORLD_QUAD_TINT_LEAVES, WORLD_QUAD_TINT_WHITE, type WorldQuadPayload } from "@/lib/voxel/worldQuadData";
-import { configureWorldQuadMesh, createWorldQuadGeometry, WORLD_QUAD_TEXTURE_CAPACITY } from "@/lib/voxel/worldQuadGeometry";
+import { WORLD_QUAD_BUCKET_NAMES, type WorldQuadBucketName, type WorldQuadPayload } from "@/lib/voxel/worldQuadData";
+import { addWorldQuadMeshes } from "@/lib/voxel/worldQuadGeometry";
 
 export type { SerializedMeshBucket } from "@/lib/voxel/meshBuckets";
 
@@ -106,7 +106,7 @@ function buildGeometryFromSerialized(
   return geo;
 }
 
-function disposeObject(obj: THREE.Object3D) {
+export function disposeObject(obj: THREE.Object3D) {
   obj.traverse((child) => {
     if (child instanceof THREE.Mesh) {
       child.geometry.dispose();
@@ -148,9 +148,6 @@ export type VoxelGroup = {
 
 const WATER_TEXTURE_KEY = "water_still";
 const WATER_SURFACE_OPACITY = 0.60;
-const LEAF_ATLAS_WORDS = new Set(Object.entries(ATLAS.keys)
-  .filter(([key]) => hasLeafTint(key))
-  .map(([, tile]) => (tile.x | ((ATLAS.atlasHeight - tile.y - tile.h) << 16)) >>> 0));
 
 let cachedWaterTexture: { atlasTexture: THREE.Texture; texture: THREE.Texture } | null = null;
 
@@ -166,28 +163,28 @@ function clampAtlasMipmaps(material: THREE.Material) {
   material.customProgramCacheKey = () => "voxel-atlas-mip-clamp-v1";
 }
 
-function createAtlasMaterials(atlasTexture: THREE.Texture) {
+// shared settings for each mesh bucket; callers add their own atlas sampling
+export function createBucketMaterial(kind: WorldQuadBucketName, atlasTexture: THREE.Texture): THREE.Material {
+  if (kind === "water") return createWaterSurfaceMaterial(atlasTexture);
+  if (kind === "emissive") return new THREE.MeshBasicMaterial({ map: atlasTexture, vertexColors: true });
+  return new THREE.MeshLambertMaterial({
+    map: atlasTexture,
+    alphaTest: kind === "cutout" ? 0.45 : 0,
+    transparent: kind === "transparent",
+    opacity: kind === "transparent" ? 0.85 : 1,
+    depthWrite: kind !== "transparent",
+    vertexColors: true,
+  });
+}
+
+function createAtlasMaterials(atlasTexture: THREE.Texture): Record<WorldQuadBucketName, THREE.Material> {
   configureAtlasTexture(atlasTexture);
-  const matOpaque = new THREE.MeshLambertMaterial({ map: atlasTexture, vertexColors: true });
-  const matCutout = new THREE.MeshLambertMaterial({
-    map: atlasTexture,
-    alphaTest: 0.45,
-    vertexColors: true,
-  });
-  const matTransparent = new THREE.MeshLambertMaterial({
-    map: atlasTexture,
-    transparent: true,
-    opacity: 0.85,
-    depthWrite: false,
-    vertexColors: true,
-  });
-  const matWater = createWaterSurfaceMaterial(atlasTexture);
-  const matEmissive = new THREE.MeshBasicMaterial({
-    map: atlasTexture,
-    vertexColors: true,
-  });
-  for (const material of [matOpaque, matCutout, matTransparent, matEmissive]) clampAtlasMipmaps(material);
-  return { matOpaque, matCutout, matTransparent, matWater, matEmissive };
+  const materials = {} as Record<WorldQuadBucketName, THREE.Material>;
+  for (const kind of WORLD_QUAD_BUCKET_NAMES) {
+    materials[kind] = createBucketMaterial(kind, atlasTexture);
+    if (kind !== "water") clampAtlasMipmaps(materials[kind]);
+  }
+  return materials;
 }
 
 export function configureAtlasTexture(atlasTexture: THREE.Texture) {
@@ -309,76 +306,21 @@ export function createVoxelGroupFromMeshPayload(
   atlasTexture: THREE.Texture,
 ): VoxelGroup {
   const bounds = deserializeBounds(payload.bounds);
-  const { matOpaque, matCutout, matTransparent, matWater, matEmissive } = createAtlasMaterials(atlasTexture);
+  const materials = createAtlasMaterials(atlasTexture);
 
   const group = new THREE.Group();
   group.name = "VoxelGroup";
 
-  const worldQuads = payload.worldQuads;
-  const addMesh = (
-    kind: "opaque" | "cutout" | "transparent" | "water" | "emissive",
-    material: THREE.Material,
-    words: Uint32Array | null = worldQuads?.[kind] ?? null,
-    depthOnly = false,
-  ) => {
-    const append = (geometry: THREE.BufferGeometry | null, partMaterial: THREE.Material) => {
-      if (!geometry) return;
-      const mesh = new THREE.Mesh(geometry, partMaterial);
-      if (worldQuads) configureWorldQuadMesh(mesh, worldQuads.anchor, kind === "water");
+  if (payload.worldQuads) {
+    addWorldQuadMeshes(group, payload.worldQuads, materials, bounds);
+  } else {
+    for (const kind of WORLD_QUAD_BUCKET_NAMES) {
+      const geometry = buildGeometryFromSerialized(payload[kind], bounds);
+      if (!geometry) continue;
+      const mesh = new THREE.Mesh(geometry, materials[kind]);
       if (kind === "water") mesh.renderOrder = 1;
-      if (depthOnly) {
-        mesh.visible = false;
-        mesh.userData.worldDepthRole = "replacement";
-      } else if (kind === "transparent" && worldQuads?.transparentDepth) {
-        mesh.userData.worldDepthRole = "source";
-      }
       group.add(mesh);
-    };
-    if (!worldQuads) {
-      append(buildGeometryFromSerialized(payload[kind], bounds), material);
-      return;
     }
-    if (!words) return;
-    if (kind === "cutout") {
-      // saved meshes can predate advanced foliage tint support
-      for (let offset = 0; offset < words.length; offset += 4) {
-        if ((words[offset + 3]! & 3) === WORLD_QUAD_TINT_WHITE && LEAF_ATLAS_WORDS.has(words[offset + 2]!)) {
-          words[offset + 3] = (words[offset + 3]! & ~3) | WORLD_QUAD_TINT_LEAVES;
-        }
-      }
-    }
-    const pageWords = WORLD_QUAD_TEXTURE_CAPACITY * 4;
-    for (let offset = 0; offset < words.length; offset += pageWords) {
-      append(createWorldQuadGeometry(words.subarray(offset, offset + pageWords), bounds), offset === 0 ? material : material.clone());
-    }
-  };
-  addMesh("opaque", matOpaque);
-  addMesh("cutout", matCutout);
-  addMesh("transparent", matTransparent);
-  addMesh("water", matWater);
-  addMesh("emissive", matEmissive);
-  if (worldQuads?.transparentDepth) {
-    addMesh("transparent", matTransparent.clone(), worldQuads.transparentDepth.quads, true);
-  }
-
-  for (const [pages, material, depthOnly] of [
-    [worldQuads?.surfaces ?? [], matOpaque, false],
-    [worldQuads?.transparentDepth?.surfaces ?? [], matTransparent, true],
-  ] as const) for (const page of pages) {
-    const geometry = createWorldQuadGeometry(page.quads, bounds);
-    if (!geometry) continue;
-    // keep texture residency from retaining the other decoded mesh buckets
-    const texels = page.texels.byteLength === page.texels.buffer.byteLength ? page.texels : page.texels.slice();
-    const texture = new THREE.DataTexture(texels, page.width, page.height, THREE.RedIntegerFormat, THREE.UnsignedIntType);
-    texture.internalFormat = "R32UI";
-    texture.needsUpdate = true;
-    const mesh = new THREE.Mesh(geometry, material.clone());
-    configureWorldQuadMesh(mesh, worldQuads!.anchor, false, texture);
-    if (depthOnly) {
-      mesh.visible = false;
-      mesh.userData.worldDepthRole = "replacement";
-    }
-    group.add(mesh);
   }
 
   return {

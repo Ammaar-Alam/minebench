@@ -1,6 +1,6 @@
-import { getRenderKind, hasLeafTint } from "@/lib/blocks/registry";
+import { getRenderKind, WATER_BLOCK_ID } from "@/lib/blocks/registry";
 import { getAtlasUv, hasAtlasKey } from "@/lib/blocks/atlas";
-import { Face, getTextureKey } from "@/lib/blocks/textures";
+import { getTextureKey, type Face } from "@/lib/blocks/textures";
 import { isVoxelOccluder } from "@/lib/voxel/renderVisibility";
 import {
   packVoxelPlaneCell,
@@ -8,6 +8,13 @@ import {
   unpackVoxelPlaneCellV,
 } from "@/lib/voxel/coordinateKeys";
 import type { SerializedBuildBounds, VoxelMeshPayload } from "@/lib/voxel/mesh";
+import {
+  meshFrame,
+  WORLD_QUAD_AO_LEVELS,
+  WORLD_QUAD_TINT_WATER,
+  WORLD_QUAD_TINTS,
+  worldQuadTintIndex,
+} from "@/lib/voxel/worldQuadData";
 import type { PackedVoxelBlocks } from "@/lib/voxel/packedBlocks";
 import { appendQuad, makeBucket, serializeBucket, type MeshBucket } from "@/lib/voxel/meshBuckets";
 import {
@@ -63,12 +70,7 @@ type PreparedMeshData = {
   waterCount: number;
   filteredBlockCount: number;
   maxInputBlocks: number;
-  minX: number;
-  minY: number;
-  minZ: number;
-  maxX: number;
-  maxY: number;
-  maxZ: number;
+  bounds: SerializedBuildBounds;
   cx: number;
   cy: number;
   cz: number;
@@ -100,40 +102,14 @@ type NeighborhoodCache = {
   occludingMask: number;
 };
 
-const WATER_BLOCK_ID = "water";
 const PROGRESS_EVERY = 4096;
-const AO_FACTORS = [0.58, 0.72, 0.86, 1] as const;
+const TINT_WATER = WORLD_QUAD_TINTS[WORLD_QUAD_TINT_WATER]!;
 const AMBIENT_OCCLUSION_BY_BYTE = Array.from({ length: 256 }, (_, packed) => [
-  AO_FACTORS[packed & 0x03],
-  AO_FACTORS[(packed >> 2) & 0x03],
-  AO_FACTORS[(packed >> 4) & 0x03],
-  AO_FACTORS[(packed >> 6) & 0x03],
+  WORLD_QUAD_AO_LEVELS[packed & 0x03],
+  WORLD_QUAD_AO_LEVELS[(packed >> 2) & 0x03],
+  WORLD_QUAD_AO_LEVELS[(packed >> 4) & 0x03],
+  WORLD_QUAD_AO_LEVELS[(packed >> 6) & 0x03],
 ] as const);
-
-function srgbByteToLinear(byte: number): number {
-  const s = Math.min(1, Math.max(0, byte / 255));
-  return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-}
-
-function hexToLinearRgb(hex: number): [number, number, number] {
-  return [
-    srgbByteToLinear((hex >> 16) & 0xff),
-    srgbByteToLinear((hex >> 8) & 0xff),
-    srgbByteToLinear(hex & 0xff),
-  ];
-}
-
-const TINT_LEAVES = hexToLinearRgb(0x48b518);
-const TINT_GRASS = hexToLinearRgb(0x7fb238);
-const TINT_WATER = hexToLinearRgb(0x3f76e4);
-const TINT_WHITE: [number, number, number] = [1, 1, 1];
-
-function faceTint(blockType: string, face: Face): FaceTint {
-  if (hasLeafTint(blockType)) return TINT_LEAVES;
-  if (blockType === WATER_BLOCK_ID) return TINT_WATER;
-  if (blockType === "grass_block" && face === "up") return TINT_GRASS;
-  return TINT_WHITE;
-}
 
 function buildFaceTable(
   typeNames: string[],
@@ -164,7 +140,7 @@ function buildFaceTable(
       if (!hasAtlasKey(texKey)) continue;
 
       const uv = getAtlasUv(texKey);
-      const tint = faceTint(typeName, d.face);
+      const tint = WORLD_QUAD_TINTS[worldQuadTintIndex(typeName, d.face)]!;
 
       valid[faceIdx] = 1;
       bucketIndex[faceIdx] = bIndex;
@@ -174,29 +150,6 @@ function buildFaceTable(
   }
 
   return { valid, bucketIndex, isEmissive, tints, uvs };
-}
-
-function serializeBounds(prepared: PreparedMeshData): SerializedBuildBounds {
-  const min: [number, number, number] = [
-    prepared.minX - prepared.cx,
-    prepared.minY - prepared.cy,
-    prepared.minZ - prepared.cz,
-  ];
-  const max: [number, number, number] = [
-    prepared.maxX - prepared.cx + 1,
-    prepared.maxY - prepared.cy + 1,
-    prepared.maxZ - prepared.cz + 1,
-  ];
-  const center: [number, number, number] = [
-    (min[0] + max[0]) / 2,
-    (min[1] + max[1]) / 2,
-    (min[2] + max[2]) / 2,
-  ];
-  const dx = max[0] - center[0];
-  const dy = max[1] - center[1];
-  const dz = max[2] - center[2];
-  const radius = Math.max(0.001, Math.sqrt(dx * dx + dy * dy + dz * dz));
-  return { min, max, center, radius };
 }
 
 function meshProgress(processedBlocks: number, totalBlocks: number, stageLabel: string): BuildProgress {
@@ -241,15 +194,14 @@ function cachedCornerFactor(
     direction.dy + corner.sideB[1],
     direction.dz + corner.sideB[2],
   );
-  if (sideA && sideB) return 0.58;
+  if (sideA && sideB) return WORLD_QUAD_AO_LEVELS[0];
   const diagonal = isOccludingInNeighborhood(
     cache,
     direction.dx + corner.diag[0],
     direction.dy + corner.diag[1],
     direction.dz + corner.diag[2],
   );
-  const level = 3 - ((sideA ? 1 : 0) + (sideB ? 1 : 0) + (diagonal ? 1 : 0));
-  return 0.58 + (level / 3) * 0.42;
+  return WORLD_QUAD_AO_LEVELS[3 - ((sideA ? 1 : 0) + (sideB ? 1 : 0) + (diagonal ? 1 : 0))]!;
 }
 
 function computeFaceAOWithCache(
@@ -353,10 +305,7 @@ function* prepareMeshData(
     }
   }
 
-  if (!Number.isFinite(minX)) {
-    minX = minY = minZ = 0;
-    maxX = maxY = maxZ = 0;
-  }
+  const frame = meshFrame(minX, minY, minZ, maxX, maxY, maxZ);
 
   return {
     allowed,
@@ -371,15 +320,10 @@ function* prepareMeshData(
     waterCount,
     filteredBlockCount: nonWaterCount + waterCount,
     maxInputBlocks,
-    minX,
-    minY,
-    minZ,
-    maxX,
-    maxY,
-    maxZ,
-    cx: (minX + maxX + 1) / 2,
-    cy: minY,
-    cz: (minZ + maxZ + 1) / 2,
+    bounds: frame.bounds,
+    cx: frame.anchor[0],
+    cy: frame.anchor[1],
+    cz: frame.anchor[2],
   };
 }
 
@@ -720,7 +664,7 @@ function* meshSteps(
     transparent: serializeBucket(transparent),
     water: serializeBucket(water),
     emissive: serializeBucket(emissive),
-    bounds: serializeBounds(prepared),
+    bounds: prepared.bounds,
     filteredBlockCount: prepared.filteredBlockCount,
   };
 }
