@@ -675,8 +675,11 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
       // Even if we don't rebuild, ensure our "ready" signal stays false while we haven't reached
       // the expected block count (e.g. during stream hydration).
       const currentReady = Boolean(voxelGroupRef.current && lastBuiltBlocks >= requiredBlocks);
-      reportReady(currentReady);
-      reportFirstRenderReady(currentReady);
+      // a build can finish before the parent resets for it, so repeat the state even if unchanged
+      readyRef.current = currentReady;
+      firstRenderReadyRef.current = currentReady;
+      onBuildReadyChangeRef.current?.(currentReady);
+      onFirstRenderReadyChangeRef.current?.(currentReady);
       buildPendingRef.current.dirty = desiredBlocks > lastBuiltBlocks;
       buildPendingRef.current.force = false;
       return;
