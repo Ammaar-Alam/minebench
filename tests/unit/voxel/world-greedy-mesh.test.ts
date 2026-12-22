@@ -6,6 +6,7 @@ import type { VoxelMeshPayload } from "../../../lib/voxel/mesh";
 import { buildMeshPayload } from "../../../lib/voxel/mesh.worker";
 import type { SerializedMeshBucket } from "../../../lib/voxel/meshBuckets";
 import { packVoxelBlocks } from "../../../lib/voxel/packedBlocks";
+import { buildCompactMeshPayload } from "../../../lib/voxel/worldMeshSource";
 import { buildWorldRegionGreedyMeshPayload } from "../../../lib/voxel/worldRegionMesh";
 import {
   WORLD_QUAD_COLORS,
@@ -552,7 +553,10 @@ function decodeCompactPayload(payload: CompactMeshPayload): DecodedMeshPayload {
   }));
   const decoded = decodeCompactPayload(compact);
 
-  assert.deepEqual(worker.worldQuads, compact.worldQuads);
+  assert.deepEqual(
+    worker.worldQuads,
+    buildCompactMeshPayload(packed, allowed, { size: { x: 2, y: 1, z: 2 } }).worldQuads,
+  );
   assertLegacyBucketsNull(compact);
   assert.equal(compact.filteredBlockCount, 4);
   assert.equal(compact.worldQuads.opaque?.length, 6 * WORLD_QUAD_WORDS);

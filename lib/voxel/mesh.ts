@@ -38,10 +38,8 @@ import {
   copyVoxelMeshFacts,
   type VoxelMeshFacts,
 } from "@/lib/voxel/meshFacts";
-import {
-  buildWorldRegionGreedyMeshPayload,
-  type WorldRegionMeshOptions,
-} from "@/lib/voxel/worldRegionMesh";
+import { buildCompactMeshPayload } from "@/lib/voxel/worldMeshSource";
+import type { WorldRegionMeshOptions } from "@/lib/voxel/worldRegionMesh";
 import { WORLD_QUAD_TINT_LEAVES, WORLD_QUAD_TINT_WHITE, type WorldQuadPayload } from "@/lib/voxel/worldQuadData";
 import { configureWorldQuadMesh, createWorldQuadGeometry, WORLD_QUAD_TEXTURE_CAPACITY } from "@/lib/voxel/worldQuadGeometry";
 
@@ -1312,7 +1310,7 @@ async function createVoxelGroupAsyncLocal(
       : typeof opts.blockLimit === "number" && Number.isFinite(opts.blockLimit)
         ? packVoxelBlocks(packedOrObjectBuild.blocks.slice(0, Math.max(0, Math.floor(opts.blockLimit))))
         : encodeTransferableVoxelBlocks(packedOrObjectBuild.blocks);
-    const payload = buildWorldRegionGreedyMeshPayload(
+    const payload = buildCompactMeshPayload(
       blocks,
       palette.map((entry) => entry.id),
       opts.worldRegion,
@@ -1446,6 +1444,15 @@ export async function createVoxelGroupAsync(
   atlasTexture: THREE.Texture,
   opts?: CreateVoxelGroupAsyncOpts,
 ): Promise<VoxelGroup> {
+  if (build.mesh) {
+    const ready = { strategy: "worker", cacheStatus: "prewarm-hit", blockCount: build.mesh.filteredBlockCount } as const;
+    opts?.onStage?.({ stage: "mesh_started", ...ready });
+    opts?.onStage?.({ stage: "mesh_payload_complete", ...ready });
+    const group = createVoxelGroupFromMeshPayload(build.mesh, atlasTexture);
+    opts?.onStage?.({ stage: "three_group_complete", ...ready });
+    return group;
+  }
+
   const premeshedPayloadPromise = opts?.premeshedPayloadPromise;
   if (premeshedPayloadPromise) {
     try {

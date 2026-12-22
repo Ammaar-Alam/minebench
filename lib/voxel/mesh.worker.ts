@@ -21,10 +21,8 @@ import {
   type Direction,
 } from "@/lib/voxel/ambientOcclusion";
 import type { VoxelMeshFacts } from "@/lib/voxel/meshFacts";
-import {
-  buildWorldRegionGreedyMeshPayload,
-  type WorldRegionMeshOptions,
-} from "@/lib/voxel/worldRegionMesh";
+import { buildCompactMeshPayload } from "@/lib/voxel/worldMeshSource";
+import type { WorldRegionMeshOptions } from "@/lib/voxel/worldRegionMesh";
 
 type BuildProgress = {
   processedBlocks: number;
@@ -765,7 +763,7 @@ export function buildMeshPayload(
   blockLimit?: number,
   worldRegion?: WorldRegionMeshOptions,
 ): VoxelMeshPayload {
-  if (worldRegion) return buildWorldRegionGreedyMeshPayload(blocks, allowedBlockIds, worldRegion);
+  if (worldRegion) return buildCompactMeshPayload(blocks, allowedBlockIds, worldRegion);
   const prepared = prepareMeshData(blocks, allowedBlockIds, blockLimit);
   const faceTable = buildFaceTable(prepared.typeNames, prepared.allowed);
   const opaque = makeBucket();

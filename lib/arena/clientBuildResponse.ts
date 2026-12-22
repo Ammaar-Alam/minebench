@@ -17,6 +17,8 @@ import {
   isVoxelMeshFacts,
   type VoxelMeshFacts,
 } from "@/lib/voxel/meshFacts";
+import type { VoxelMeshPayload } from "@/lib/voxel/mesh";
+import { decodeMeshArtifact, isMeshArtifact } from "@/lib/voxel/meshArtifact";
 
 const GZIP_MAGIC_0 = 0x1f;
 const GZIP_MAGIC_1 = 0x8b;
@@ -78,13 +80,15 @@ export async function readBuildVariantJson<T>(res: Response): Promise<T> {
 export type BuildVariantArtifact<T> =
   | { kind: "json"; value: T }
   | { kind: "binary"; envelope: Record<string, unknown>; blocks: PackedVoxelBlocks }
-  | { kind: "mesh-facts"; facts: VoxelMeshFacts };
+  | { kind: "mesh-facts"; facts: VoxelMeshFacts }
+  | { kind: "mesh"; mesh: VoxelMeshPayload };
 
 export type BuildVariantArtifactReadEvent =
   | { stage: "body_complete"; bytes: number }
   | { stage: "inflate_complete"; bytes: number; compressed: boolean }
   | { stage: "binary_decode_complete"; blockCount: number }
   | { stage: "mesh_facts_decode_complete"; blockCount: number }
+  | { stage: "mesh_decode_complete"; blockCount: number }
   | { stage: "json_decode_complete" };
 
 export async function readBuildVariantArtifact<T>(
@@ -109,6 +113,11 @@ export async function readBuildVariantArtifact<T>(
     const facts = decodeVoxelMeshFacts(body);
     options?.onStage?.({ stage: "mesh_facts_decode_complete", blockCount: facts.blocks.count });
     return { kind: "mesh-facts", facts };
+  }
+  if (isMeshArtifact(body)) {
+    const mesh = decodeMeshArtifact(body);
+    options?.onStage?.({ stage: "mesh_decode_complete", blockCount: mesh.filteredBlockCount });
+    return { kind: "mesh", mesh };
   }
   const value = JSON.parse(new TextDecoder().decode(body)) as T;
   options?.onStage?.({ stage: "json_decode_complete" });
@@ -201,7 +210,7 @@ export function packDeliveredBuild(
 
 export type BuildVariantPayloadResult = {
   payload: BuildVariantStreamResponse;
-  servedFormat: "mesh-facts" | "binary" | "json";
+  servedFormat: "mesh" | "mesh-facts" | "binary" | "json";
   bodyBytes: number | null;
   compressed: boolean;
 };
@@ -282,11 +291,11 @@ export async function readBuildVariantPayload(
     };
   }
 
-  if (artifact.kind === "mesh-facts") {
+  if (artifact.kind === "mesh-facts" || artifact.kind === "mesh") {
     const buildId = options.fallbackIdentity?.buildId ?? "";
     const variant = options.fallbackIdentity?.variant;
     if (!buildId || !isVariant(variant)) {
-      throw new Error("MBF1 build response requires request identity");
+      throw new Error("Mesh build response requires request identity");
     }
     return {
       payload: {
@@ -297,11 +306,12 @@ export async function readBuildVariantPayload(
         voxelBuild: {
           version: "1.0",
           blocks: [],
-          packed: artifact.facts.blocks,
-          meshFacts: artifact.facts,
+          ...(artifact.kind === "mesh"
+            ? { mesh: artifact.mesh }
+            : { packed: artifact.facts.blocks, meshFacts: artifact.facts }),
         },
       },
-      servedFormat: "mesh-facts",
+      servedFormat: artifact.kind,
       bodyBytes,
       compressed,
     };

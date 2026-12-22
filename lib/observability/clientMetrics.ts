@@ -111,7 +111,7 @@ export function enqueueDeliveryMetric(params: {
   variant: ArenaBuildVariant;
   transport: "snapshot" | "stream-artifact" | "stream-live";
   requestedFormat: "mbf1" | "v4" | "json" | "ndjson";
-  servedFormat: "mesh-facts" | "binary" | "json" | "ndjson";
+  servedFormat: "mesh" | "mesh-facts" | "binary" | "json" | "ndjson";
   response: Response;
   blockCount: number;
   totalMs: number | null;

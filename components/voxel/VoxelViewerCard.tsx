@@ -40,6 +40,7 @@ export function VoxelViewerCard({
   voxelBuild,
   expectedBlockCount,
   meshCacheKey,
+  compactMesh = false,
   getPremeshedPayloadPromise,
   onPremeshedPayloadConsumed,
   gridSize = 256,
@@ -63,6 +64,7 @@ export function VoxelViewerCard({
   viewerSize = "default",
   enableBuildJsonToggle = false,
   enableBuildExport = false,
+  loadExportBuild,
   exportLabel,
   exportPrompt,
   exportDisabled,
@@ -80,6 +82,7 @@ export function VoxelViewerCard({
   voxelBuild: unknown | null;
   expectedBlockCount?: number;
   meshCacheKey?: string | null;
+  compactMesh?: boolean;
   getPremeshedPayloadPromise?: () => Promise<VoxelMeshPayload> | null;
   onPremeshedPayloadConsumed?: (promise: Promise<VoxelMeshPayload>) => void;
   gridSize?: GridSize;
@@ -104,6 +107,7 @@ export function VoxelViewerCard({
   viewerSize?: "default" | "arena";
   enableBuildJsonToggle?: boolean;
   enableBuildExport?: boolean;
+  loadExportBuild?: () => Promise<RenderableVoxelBuild>;
   exportLabel?: string;
   exportPrompt?: string;
   exportDisabled?: boolean;
@@ -407,6 +411,7 @@ export function VoxelViewerCard({
                   {enableBuildExport ? (
                     <VoxelBuildExportButton
                       build={build}
+                      loadBuild={loadExportBuild}
                       palette={palette}
                       fileLabel={exportLabel ?? title}
                       promptText={exportPrompt}
@@ -429,6 +434,7 @@ export function VoxelViewerCard({
               palette={palette}
               expectedBlockCount={expectedBlockCount}
               meshCacheKey={meshCacheKey}
+              compactGridSize={compactMesh ? gridSize : undefined}
               getPremeshedPayloadPromise={getPremeshedPayloadPromise}
               onPremeshedPayloadConsumed={onPremeshedPayloadConsumed}
               autoRotate={autoRotate}

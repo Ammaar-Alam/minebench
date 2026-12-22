@@ -22,7 +22,10 @@ import {
   toObjectBackedVoxelBuild,
   voxelBuildBlockCount,
 } from "@/lib/voxel/packedBlocks";
+import { getPalette } from "@/lib/blocks/palettes";
 import { createVoxelMeshFacts, encodeVoxelMeshFacts } from "@/lib/voxel/meshFacts";
+import { encodeMeshArtifact } from "@/lib/voxel/meshArtifact";
+import { buildCompactMeshPayload } from "@/lib/voxel/worldMeshSource";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 const ENCODER = new TextEncoder();
@@ -291,6 +294,19 @@ function encodeMeshFactsSnapshotArtifactPayload(payload: SnapshotArtifactPayload
   return gzipSync(encodeVoxelMeshFacts(createVoxelMeshFacts(packed)));
 }
 
+export function encodeMeshSnapshotArtifact(prepared: PreparedArenaBuild): Uint8Array {
+  if (!prepared.meshSource) throw new Error("Mesh artifacts need the unfiltered build");
+  const { build, gridSize, palette } = prepared.meshSource;
+  const payload = buildCompactMeshPayload(
+    build.packed ?? packVoxelBlocks(build.blocks),
+    getPalette(palette).map((block) => block.id),
+    { size: { x: gridSize, y: gridSize, z: gridSize } },
+  );
+  // must match the persisted hints
+  payload.filteredBlockCount = voxelBuildBlockCount(prepared.fullBuild);
+  return encodeMeshArtifact(payload);
+}
+
 export function expectedSnapshotArtifactTargets(
   prepared: PreparedArenaBuild,
 ): ArenaSnapshotArtifactTarget[] {
@@ -310,6 +326,7 @@ export function expectedSnapshotArtifactTargets(
   targets.push({ variant: "full", format: "binary" });
   if (voxelBuildBlockCount(prepared.fullBuild) >= ARENA_MESH_FACTS_MIN_BLOCKS) {
     targets.push({ variant: "full", format: "mesh-facts" });
+    if (prepared.meshSource) targets.push({ variant: "full", format: "mesh" });
   }
 
   return targets;
@@ -371,7 +388,9 @@ async function uploadSnapshotArtifactVariant(
     const url = `${config.url}/storage/v1/object/${encodeURIComponent(ref.bucket)}/${encodedPath}`;
     const artifact = createSnapshotArtifactPayload(prepared, variant);
     const payload =
-      format === "mesh-facts"
+      format === "mesh"
+        ? gzipSync(encodeMeshSnapshotArtifact(prepared))
+        : format === "mesh-facts"
         ? encodeMeshFactsSnapshotArtifactPayload(artifact)
         : format === "binary"
         ? encodeBinarySnapshotArtifactPayload(artifact)
