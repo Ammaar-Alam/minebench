@@ -1,6 +1,7 @@
-import { getRenderKind } from "@/lib/blocks/registry";
+import { hasCornerShading } from "@/lib/blocks/registry";
+import type { VoxelMeshFacts } from "@/lib/voxel/meshTypes";
 import {
-  computeFaceAO,
+  computePackedFaceAO,
   computeVisibleFaceMask,
   DIRS,
   SpatialBlockTable,
@@ -21,7 +22,6 @@ export const MESH_FACTS_VERSION = 1;
 export const MESH_FACTS_HEADER_BYTES = 24;
 
 const MAX_UINT32 = 0xffff_ffff;
-const WATER_BLOCK_ID = "water";
 const FACE_COUNT_BY_MASK = new Uint8Array(64);
 for (let mask = 0; mask < FACE_COUNT_BY_MASK.length; mask += 1) {
   let value = mask;
@@ -32,14 +32,6 @@ for (let mask = 0; mask < FACE_COUNT_BY_MASK.length; mask += 1) {
   }
   FACE_COUNT_BY_MASK[mask] = count;
 }
-
-export type VoxelMeshFacts = {
-  blocks: PackedVoxelBlocks;
-  visibilityMasks: Uint8Array;
-  ambientOcclusion: Uint8Array;
-  visibleFaceCount: number;
-  filteredBlockCount: number;
-};
 
 export type VoxelMeshFactsHeader = {
   version: number;
@@ -59,17 +51,6 @@ export class VoxelMeshFactsFormatError extends Error {
 
 function faceCount(mask: number): number {
   return FACE_COUNT_BY_MASK[mask & 0x3f];
-}
-
-function encodeAmbientOcclusion(
-  factors: readonly [number, number, number, number],
-): number {
-  let packed = 0;
-  for (let i = 0; i < 4; i += 1) {
-    const level = Math.max(0, Math.min(3, Math.round(((factors[i] - 0.58) / 0.42) * 3)));
-    packed |= level << (i * 2);
-  }
-  return packed;
 }
 
 function validatePackedBlocks(blocks: PackedVoxelBlocks): void {
@@ -128,15 +109,13 @@ export function createVoxelMeshFacts(blocks: PackedVoxelBlocks): VoxelMeshFacts 
     const mask = visibilityMasks[i];
     if (mask === 0) continue;
     const type = blocks.typeNames[blocks.typeIds[i]];
-    if (type === WATER_BLOCK_ID || getRenderKind(type) === "emissive") continue;
+    if (!hasCornerShading(type)) continue;
     const x = blocks.positions[i * 3];
     const y = blocks.positions[i * 3 + 1];
     const z = blocks.positions[i * 3 + 2];
     for (let dIdx = 0; dIdx < DIRS.length; dIdx += 1) {
       if ((mask & (1 << dIdx)) === 0) continue;
-      ambientOcclusion[ambientOcclusionFaceCount] = encodeAmbientOcclusion(
-        computeFaceAO(DIRS[dIdx], x, y, z, table, materialOccluding),
-      );
+      ambientOcclusion[ambientOcclusionFaceCount] = computePackedFaceAO(DIRS[dIdx], x, y, z, table, materialOccluding);
       ambientOcclusionFaceCount += 1;
     }
   }
@@ -255,7 +234,7 @@ export function decodeVoxelMeshFacts(bytes: Uint8Array): VoxelMeshFacts {
     const faces = faceCount(mask);
     visibleFaceCount += faces;
     const type = blocks.typeNames[blocks.typeIds[i]];
-    if (type !== WATER_BLOCK_ID && getRenderKind(type) !== "emissive") {
+    if (hasCornerShading(type)) {
       ambientOcclusionFaceCount += faces;
     }
   }

@@ -1,42 +1,17 @@
-import type { VoxelBlock, VoxelBox, VoxelBuild } from "./types";
-import type { VoxelMeshPayload } from "./mesh";
-import type { VoxelMeshFacts } from "./meshFacts";
+import type { PackedVoxelBlocks, PackedVoxelBoxChunk, PackedVoxelBoxes, VoxelBlock, VoxelBox, VoxelBuild } from "./types";
+import type { VoxelMeshFacts, VoxelMeshPayload } from "./meshTypes";
 import type { VoxelWorldDelivery } from "./world";
 
-// Blocks cost roughly 80 bytes each as JS objects and 8 bytes each in typed
-// arrays, plus one shared palette. Stream chunks are written directly into
-// these arrays so their parsed objects can be released instead of retained for
-// the lifetime of the lane.
-export type PackedVoxelBlocks = {
-  // x, y, z interleaved
-  positions: Int16Array;
-  typeIds: Uint16Array;
-  typeNames: string[];
-  // filled entries, which is below the array capacity while a stream is in flight
-  count: number;
-};
-
-export type PackedVoxelBoxChunk = {
-  start: number;
-  // x1, y1, z1, x2, y2, z2 interleaved
-  coordinates: Int16Array | Float64Array;
-  typeIds: Uint16Array;
-  count: number;
-};
-
-export type PackedVoxelBoxes = {
-  chunks: PackedVoxelBoxChunk[];
-  typeNames: string[];
-  count: number;
-};
+export type { PackedVoxelBlocks, PackedVoxelBoxes } from "./types";
 
 export type PackedVoxelBoxRecord = VoxelBox & { typeId: number };
 
 // A build whose blocks may live in packed form
 export type RenderableVoxelBuild = VoxelBuild & {
   meshFacts?: VoxelMeshFacts;
-  // ready to draw without blocks
+  // ready to draw without blocks, which loadBlocks fetches for exports and the explorer
   mesh?: VoxelMeshPayload;
+  loadBlocks?: (signal?: AbortSignal) => Promise<RenderableVoxelBuild>;
   world?: VoxelWorldDelivery;
 };
 

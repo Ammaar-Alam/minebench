@@ -7,7 +7,7 @@ import {
   createExplorerCollisionWorld,
   moveExplorerPlayerAxis,
   setExplorerMoveDirection,
-} from "@/lib/voxel/explorerCollision";
+} from "@/components/voxel/explorer/collision";
 import { readVoxelWorldPartBytes } from "@/lib/voxel/world";
 import { encodeBinaryVoxelBuild } from "@/lib/voxel/binaryBuild";
 import {
@@ -121,7 +121,7 @@ async function main() {
   assert.equal(embedded.x, -1);
 
   const largeWorld = await createExplorerCollisionWorld(largeBuild);
-  assert.equal(largeWorld.height, 1);
+  assert.equal(largeWorld.spawnPosition.y, 9);
   assert.equal(
     largeWorld.collides({
       x: largeCellCenter(0),
@@ -216,7 +216,6 @@ async function main() {
     ],
   };
   const denseWorld = await createExplorerCollisionWorld(worldBuild({ manifest: denseManifest }));
-  assert.equal(denseWorld.height, 8192);
   assert.ok(denseWorld.spawnPosition.y < 4);
   assert.equal(denseWorld.collides({ x: 0, y: EXPLORER_EYE_HEIGHT, z: 0 }), true);
   assert.equal(denseWorld.collides({ x: 0, y: EXPLORER_EYE_HEIGHT + 2, z: 0 }), false);

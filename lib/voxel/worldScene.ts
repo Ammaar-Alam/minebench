@@ -1,23 +1,30 @@
 import * as THREE from "three";
 import { getAtlasUv, hasAtlasKey } from "@/lib/blocks/atlas";
-import type { BlockDefinition, RenderKind } from "@/lib/blocks/palettes";
-import { getRenderKind, hasLeafTint } from "@/lib/blocks/registry";
+import type { BlockDefinition } from "@/lib/blocks/palettes";
+import { WATER_BLOCK_ID } from "@/lib/blocks/registry";
 import { getTextureKey, type Face } from "@/lib/blocks/textures";
 import { decodeBinaryVoxelBuild, readBinaryVoxelBuildHeader } from "@/lib/voxel/binaryBuild";
 import { ATLAS_SAMPLE_GLSL } from "@/lib/voxel/atlasSampling";
 import {
   configureAtlasTexture,
+  createBucketMaterial,
   createVoxelGroupAsync,
+  type CreateVoxelGroupAsyncOpts,
   createVoxelGroupFromMeshPayload,
-  createWaterSurfaceMaterial,
-  type VoxelGroup,
+  disposeObject,
 } from "@/lib/voxel/mesh";
-import type { PackedVoxelBlocks } from "@/lib/voxel/packedBlocks";
+import type { VoxelGroup } from "@/lib/voxel/meshTypes";
+import type { PackedVoxelBlocks, RenderableVoxelBuild } from "@/lib/voxel/packedBlocks";
 import { isVoxelOccluder } from "@/lib/voxel/renderVisibility";
 import type { VoxelPoint } from "@/lib/voxel/types";
 import { createWorldMeshBatches, packWorldMeshBatch } from "@/lib/voxel/worldMeshSource";
 import { decodeWorldMeshPayload, isWorldMeshVersionSupported } from "@/lib/voxel/worldMesh";
-import { WORLD_QUAD_TINT_GRASS, WORLD_QUAD_TINT_LEAVES, WORLD_QUAD_TINT_WATER, WORLD_QUAD_TINTS } from "@/lib/voxel/worldQuadData";
+import {
+  WORLD_QUAD_TINTS,
+  worldQuadBucketFor,
+  worldQuadTintIndex,
+  type WorldQuadBucketName,
+} from "@/lib/voxel/worldQuadData";
 import {
   forEachConcurrent,
   parseVoxelWorldManifest,
@@ -47,15 +54,10 @@ export type VoxelWorldSceneOptions = {
 };
 
 type WorldCenter = { x: number; y: number; z: number };
-type UniformMaterialKind = RenderKind | "water";
+type UniformMaterialKind = WorldQuadBucketName;
 type UniformFaceIndex = Map<string, VoxelWorldUniformRegion[]>;
 const PART_LOAD_CONCURRENCY = 2;
 const MESH_LOAD_CONCURRENCY = 4;
-
-const TINT_WHITE: [number, number, number] = [1, 1, 1];
-const TINT_GRASS = WORLD_QUAD_TINTS[WORLD_QUAD_TINT_GRASS];
-const TINT_LEAVES = WORLD_QUAD_TINTS[WORLD_QUAD_TINT_LEAVES];
-const TINT_WATER = WORLD_QUAD_TINTS[WORLD_QUAD_TINT_WATER];
 
 function worldCenterFromBounds(bounds: VoxelWorldBounds): WorldCenter {
   return {
@@ -106,18 +108,6 @@ function regionBounds(region: Pick<VoxelWorldRegion, "origin" | "size">): VoxelW
   return { origin: region.origin, size: region.size };
 }
 
-function faceTint(blockType: string, face: Face): readonly [number, number, number] {
-  if (hasLeafTint(blockType)) return TINT_LEAVES;
-  if (blockType === "water") return TINT_WATER;
-  if (blockType === "grass_block" && face === "up") return TINT_GRASS;
-  return TINT_WHITE;
-}
-
-function materialKind(blockType: string): UniformMaterialKind {
-  if (blockType === "water") return "water";
-  return getRenderKind(blockType) ?? "opaque";
-}
-
 function patchRepeatingAtlasMaterial(material: THREE.Material) {
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -150,29 +140,9 @@ function patchRepeatingAtlasMaterial(material: THREE.Material) {
 }
 
 function makeUniformMaterial(kind: UniformMaterialKind, atlasTexture: THREE.Texture): THREE.Material {
-  if (kind === "water") return createWaterSurfaceMaterial(atlasTexture);
-  const material =
-    kind === "emissive"
-      ? new THREE.MeshBasicMaterial({ map: atlasTexture, vertexColors: true })
-      : new THREE.MeshLambertMaterial({
-          map: atlasTexture,
-          alphaTest: kind === "cutout" ? 0.45 : 0,
-          transparent: kind === "transparent",
-          opacity: kind === "transparent" ? 0.85 : 1,
-          depthWrite: kind !== "transparent",
-          vertexColors: true,
-        });
-  patchRepeatingAtlasMaterial(material);
+  const material = createBucketMaterial(kind, atlasTexture);
+  if (kind !== "water") patchRepeatingAtlasMaterial(material);
   return material;
-}
-
-function disposeObject(obj: THREE.Object3D) {
-  obj.traverse((child) => {
-    if (!(child instanceof THREE.Mesh)) return;
-    child.geometry.dispose();
-    if (Array.isArray(child.material)) child.material.forEach((material) => material.dispose());
-    else child.material.dispose();
-  });
 }
 
 type UniformGeometryData = {
@@ -253,7 +223,7 @@ function fullyOccludedByUniformNeighbor(
   const plane = face === "east" || face === "up" || face === "south" ? regionEnd[axis] : region.origin[axis];
   for (const candidate of faceIndex.get(`${face}:${plane}`) ?? []) {
     if (candidate.key === region.key || candidate.kind !== "uniform") continue;
-    if (!isVoxelOccluder(candidate.type) && !(region.type === "water" && candidate.type === "water")) continue;
+    if (!isVoxelOccluder(candidate.type) && !(region.type === WATER_BLOCK_ID && candidate.type === WATER_BLOCK_ID)) continue;
     const candidateEnd = endOf(regionBounds(candidate));
     const coversY = candidate.origin.y <= region.origin.y && candidateEnd.y >= regionEnd.y;
     const coversX = candidate.origin.x <= region.origin.x && candidateEnd.x >= regionEnd.x;
@@ -275,7 +245,7 @@ function appendUniformRegion(
   center: WorldCenter,
   faceIndex: UniformFaceIndex,
 ) {
-  const kind = materialKind(region.type);
+  const kind = worldQuadBucketFor(region.type);
   const data = buckets.get(kind) ?? makeUniformGeometryData();
   buckets.set(kind, data);
 
@@ -308,7 +278,7 @@ function appendUniformRegion(
       data,
       face.verts,
       face.normal,
-      faceTint(region.type, face.face),
+      WORLD_QUAD_TINTS[worldQuadTintIndex(region.type, face.face)]!,
       face.repeat,
       [uv.u0, uv.v0, uv.u1, uv.v1],
     );
@@ -528,4 +498,20 @@ export async function createVoxelWorldScene(
 
 export function isVoxelWorldScene(group: VoxelGroup | null): group is VoxelWorldScene {
   return typeof (group as VoxelWorldScene | null)?.getResidentStats === "function";
+}
+
+export async function createVoxelScene(
+  build: RenderableVoxelBuild,
+  palette: BlockDefinition[],
+  atlasTexture: THREE.Texture,
+  opts: Omit<CreateVoxelGroupAsyncOpts, "onProgress"> & VoxelWorldSceneOptions = {},
+): Promise<VoxelGroup> {
+  if (!build.world) return createVoxelGroupAsync(build, palette, atlasTexture, opts);
+  const world = { strategy: "worker", cacheStatus: "disabled" } as const;
+  opts.onStage?.({ stage: "mesh_started", ...world });
+  const scene = await createVoxelWorldScene(build.world, palette, atlasTexture, opts);
+  const { blockCount } = scene.stats;
+  opts.onStage?.({ stage: "mesh_payload_complete", ...world, blockCount });
+  opts.onStage?.({ stage: "three_group_complete", ...world, blockCount });
+  return scene;
 }

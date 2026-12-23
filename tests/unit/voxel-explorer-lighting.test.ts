@@ -3,13 +3,15 @@ import * as THREE from "three";
 import {
   applyExplorerBlockLighting,
   createExplorerBlockLightGrid,
-  getExplorerMeteorOpacity,
   getExplorerBlockLight,
+} from "@/components/voxel/explorer/lighting";
+import {
+  getExplorerMeteorOpacity,
   getExplorerWorldFogDistance,
   isExplorerSunRayVisible,
   renderExplorerBloomOverlay,
   setExplorerWorldFog,
-} from "@/lib/voxel/explorerLighting";
+} from "@/components/voxel/explorer/sky";
 import {
   packVoxelBlocks,
   type RenderableVoxelBuild,

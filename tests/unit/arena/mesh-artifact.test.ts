@@ -74,7 +74,7 @@ const region = { size: { x: 256, y: 256, z: 256 } };
 const payload = buildCompactMeshPayload(packVoxelBlocks(mixed), paletteIds, region);
 const expected = Buffer.from(encodeWorldMeshPayload(payload));
 assert.ok(
-  expected.equals(encodeWorldMeshPayload(buildMeshPayload(packVoxelBlocks(mixed), paletteIds, undefined, region))),
+  expected.equals(encodeWorldMeshPayload(buildMeshPayload(packVoxelBlocks(mixed), paletteIds, region))),
   "the browser must mesh a build the way the artifact does",
 );
 for (const name of ["cutout", "transparent", "water", "emissive"] as const) {

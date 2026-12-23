@@ -1,6 +1,7 @@
 "use client";
 
-import type { VoxelMeshPayload } from "@/lib/voxel/mesh";
+import { promisifyRequest, supportsIndexedDb, waitForTransaction } from "@/lib/indexedDb";
+import type { VoxelMeshPayload } from "@/lib/voxel/meshTypes";
 
 type MeshPayloadRecord = {
   key: string;
@@ -23,25 +24,6 @@ const MAX_TOTAL_BYTES = 160_000_000;
 const MAX_ENTRY_BYTES = 80_000_000;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
-
-function supportsIndexedDb(): boolean {
-  return typeof indexedDB !== "undefined";
-}
-
-function promisifyRequest<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("IndexedDB request failed"));
-  });
-}
-
-function waitForTransaction(tx: IDBTransaction): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted"));
-    tx.onerror = () => reject(tx.error ?? new Error("IndexedDB transaction failed"));
-  });
-}
 
 function openDb(): Promise<IDBDatabase> {
   if (!supportsIndexedDb()) {
@@ -72,27 +54,10 @@ function openDb(): Promise<IDBDatabase> {
   return dbPromise;
 }
 
-function estimateSerializedBucketBytes(
-  bucket: VoxelMeshPayload["opaque"] | VoxelMeshPayload["cutout"] | VoxelMeshPayload["transparent"] | VoxelMeshPayload["water"] | VoxelMeshPayload["emissive"],
-): number {
-  if (!bucket) return 0;
-  return (
-    bucket.positions.byteLength +
-    bucket.normals.byteLength +
-    bucket.uvs.byteLength +
-    bucket.colors.byteLength +
-    bucket.indices.byteLength
-  );
-}
-
-function estimatePayloadBytes(payload: VoxelMeshPayload): number {
-  return (
-    estimateSerializedBucketBytes(payload.opaque) +
-    estimateSerializedBucketBytes(payload.cutout) +
-    estimateSerializedBucketBytes(payload.transparent) +
-    estimateSerializedBucketBytes(payload.water) +
-    estimateSerializedBucketBytes(payload.emissive)
-  );
+function estimatePayloadBytes(value: unknown): number {
+  if (ArrayBuffer.isView(value)) return value.byteLength;
+  if (!value || typeof value !== "object") return 0;
+  return Object.values(value).reduce<number>((sum, part) => sum + estimatePayloadBytes(part), 0);
 }
 
 async function prune(db: IDBDatabase): Promise<void> {

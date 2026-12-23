@@ -12,12 +12,8 @@ import {
   type PackedVoxelBlocks,
   type RenderableVoxelBuild,
 } from "@/lib/voxel/packedBlocks";
-import {
-  decodeVoxelMeshFacts,
-  isVoxelMeshFacts,
-  type VoxelMeshFacts,
-} from "@/lib/voxel/meshFacts";
-import type { VoxelMeshPayload } from "@/lib/voxel/mesh";
+import { decodeVoxelMeshFacts, isVoxelMeshFacts } from "@/lib/voxel/meshFacts";
+import type { VoxelMeshFacts, VoxelMeshPayload } from "@/lib/voxel/meshTypes";
 import { decodeMeshArtifact, isMeshArtifact } from "@/lib/voxel/meshArtifact";
 
 const GZIP_MAGIC_0 = 0x1f;
@@ -128,7 +124,6 @@ export type BuildVariantStreamResponse = {
   buildId: string;
   variant: ArenaBuildVariant;
   checksum: string | null;
-  serverValidated: boolean;
   buildLoadHints?: ArenaBuildLoadHints;
   voxelBuild: RenderableVoxelBuild;
 };
@@ -226,15 +221,8 @@ export type ReadBuildVariantPayloadOptions = {
 
 export async function readBuildVariantPayload(
   res: Response,
-  optionsOrOnStage?:
-    | ReadBuildVariantPayloadOptions
-    | ((event: BuildVariantArtifactReadEvent) => void),
+  options: ReadBuildVariantPayloadOptions = {},
 ): Promise<BuildVariantPayloadResult> {
-  const options: ReadBuildVariantPayloadOptions =
-    typeof optionsOrOnStage === "function"
-      ? { onStage: optionsOrOnStage }
-      : optionsOrOnStage ?? {};
-
   let bodyBytes: number | null = null;
   let compressed = false;
   const artifact = await readBuildVariantArtifact<BuildVariantStreamResponse>(res, {
@@ -266,7 +254,6 @@ export async function readBuildVariantPayload(
       typeof raw.checksum === "string"
         ? raw.checksum
         : (raw.checksum === null ? null : (options.fallbackIdentity?.checksum ?? null));
-    const serverValidated = typeof raw.serverValidated === "boolean" ? raw.serverValidated : false;
     const buildLoadHints = isBuildLoadHints(raw.buildLoadHints) ? raw.buildLoadHints : undefined;
 
     const voxelBuild = (isRecord(raw.voxelBuild) ? raw.voxelBuild : raw) as RenderableVoxelBuild;
@@ -281,7 +268,6 @@ export async function readBuildVariantPayload(
         buildId,
         variant,
         checksum,
-        serverValidated,
         buildLoadHints,
         voxelBuild: packedVoxelBuild,
       },
@@ -302,7 +288,6 @@ export async function readBuildVariantPayload(
         buildId,
         variant,
         checksum: options.fallbackIdentity?.checksum ?? null,
-        serverValidated: true,
         voxelBuild: {
           version: "1.0",
           blocks: [],
@@ -345,7 +330,6 @@ export async function readBuildVariantPayload(
       buildId,
       variant: resolvedVariant,
       checksum,
-      serverValidated: Boolean(envelope.serverValidated),
       buildLoadHints: isBuildLoadHints(envelope.buildLoadHints)
         ? envelope.buildLoadHints
         : undefined,
@@ -396,7 +380,6 @@ function parseBuildStreamEvent(line: string): ArenaBuildStreamEvent | null {
       value.buildId.length > 0 &&
       isVariant(value.variant) &&
       (value.checksum === null || typeof value.checksum === "string") &&
-      typeof value.serverValidated === "boolean" &&
       isNonNegativeInt(value.totalBlocks) &&
       isNonNegativeInt(value.chunkCount) &&
       isNonNegativeInt(value.chunkBlockCount) &&
@@ -467,11 +450,7 @@ export async function readBuildVariantStream(
   options?: {
     signal?: AbortSignal;
     onStage?: (stage: "body_complete" | "stream_decode_complete") => void;
-    onProgress?: (
-      build: RenderableVoxelBuild,
-      progress: BuildStreamProgress,
-      metadata: { serverValidated: boolean },
-    ) => void;
+    onProgress?: (build: RenderableVoxelBuild, progress: BuildStreamProgress) => void;
   },
 ): Promise<BuildVariantStreamResponse> {
   if (!response.body) throw new IncompleteBuildStreamError("Build stream is unavailable");
@@ -549,7 +528,6 @@ export async function readBuildVariantStream(
     let buildId = "";
     let variant: ArenaBuildVariant | null = null;
     let checksum: string | null = null;
-    let serverValidated = false;
     let buildLoadHints: ArenaBuildLoadHints | undefined;
     let totalBlocks: number | null = null;
     let chunkCount: number | null = null;
@@ -571,21 +549,16 @@ export async function readBuildVariantStream(
         buildId = event.buildId;
         variant = event.variant;
         checksum = event.checksum?.trim() || checksum;
-        serverValidated = serverValidated || event.serverValidated;
         buildLoadHints = event.buildLoadHints ?? buildLoadHints;
         totalBlocks = event.totalBlocks;
         chunkCount = event.chunkCount;
         reservePackedVoxelBlocks(packed, totalBlocks);
-        options?.onProgress?.(
-          voxelBuild,
-          {
-            receivedBlocks: packed.count,
-            totalBlocks,
-            chunkIndex: null,
-            chunkCount,
-          },
-          { serverValidated },
-        );
+        options?.onProgress?.(voxelBuild, {
+          receivedBlocks: packed.count,
+          totalBlocks,
+          chunkIndex: null,
+          chunkCount,
+        });
         return;
       }
       if (!variant || totalBlocks === null || chunkCount === null) {
@@ -605,16 +578,12 @@ export async function readBuildVariantStream(
         if (event.receivedBlocks !== packed.count || packed.count > totalBlocks) {
           throw new Error("Build stream block count is inconsistent");
         }
-        options?.onProgress?.(
-          voxelBuild,
-          {
-            receivedBlocks: packed.count,
-            totalBlocks,
-            chunkIndex: event.index,
-            chunkCount,
-          },
-          { serverValidated },
-        );
+        options?.onProgress?.(voxelBuild, {
+          receivedBlocks: packed.count,
+          totalBlocks,
+          chunkIndex: event.index,
+          chunkCount,
+        });
         return;
       }
       if (event.totalBlocks !== totalBlocks) {
@@ -646,7 +615,6 @@ export async function readBuildVariantStream(
       buildId,
       variant,
       checksum,
-      serverValidated,
       buildLoadHints,
       voxelBuild,
     };

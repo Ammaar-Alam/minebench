@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { encodeTransferableVoxelBlocks } from "../../../lib/voxel/mesh";
+import { packVoxelBlocks } from "../../../lib/voxel/packedBlocks";
 
 async function main() {
   const blocks = [
@@ -9,7 +9,7 @@ async function main() {
     { x: 1, y: 2, z: 3, type: "water" },
   ];
 
-  const encoded = encodeTransferableVoxelBlocks(blocks);
+  const encoded = packVoxelBlocks(blocks);
   assert.equal(encoded.typeIds.length, blocks.length);
   assert.equal(encoded.positions.length, blocks.length * 3);
   assert.deepEqual(encoded.typeNames, ["stone", "oak_leaves", "water"]);

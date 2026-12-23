@@ -1,4 +1,6 @@
+import { isLiquidBlock, WATER_BLOCK_ID } from "@/lib/blocks/registry";
 import { decodeBinaryVoxelBuild } from "@/lib/voxel/binaryBuild";
+import { yieldToMainThread } from "@/lib/yieldToMainThread";
 import {
   forEachConcurrent,
   parseVoxelWorldManifest,
@@ -8,7 +10,6 @@ import {
   type VoxelWorldDelivery,
   type VoxelWorldManifest,
   type VoxelWorldMixedRegion,
-  type VoxelWorldPartRef,
   type VoxelWorldRegion,
   type VoxelWorldRegionPage,
   type VoxelWorldRegionPageRef,
@@ -73,7 +74,6 @@ export function setExplorerMoveDirection(
 }
 
 export type ExplorerCollisionWorld = {
-  height: number;
   spawnPosition: ExplorerPosition;
   collides: (position: ExplorerPosition) => boolean;
   isInWater: (position: ExplorerPosition) => boolean;
@@ -110,21 +110,6 @@ type LoadedMixedCollisionRegion = {
   water: Uint8Array | null;
 };
 
-function throwIfAborted(signal?: AbortSignal) {
-  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-}
-
-async function yieldToMainThread() {
-  const schedulerApi = (globalThis as typeof globalThis & {
-    scheduler?: { yield?: () => Promise<void> };
-  }).scheduler;
-  if (typeof schedulerApi?.yield === "function") {
-    await schedulerApi.yield();
-    return;
-  }
-  await new Promise<void>((resolve) => setTimeout(resolve, 0));
-}
-
 function setBit(bits: Uint8Array, index: number) {
   bits[index >>> 3] |= 1 << (index & 7);
 }
@@ -142,7 +127,7 @@ function getChunk(chunks: Map<number, Uint8Array>, key: number): Uint8Array {
 }
 
 function materialIsSolid(type: string): boolean {
-  return type !== "water" && type !== "lava";
+  return !isLiquidBlock(type);
 }
 
 function materialIsSpawnSurface(type: string): boolean {
@@ -284,7 +269,7 @@ function buildLoadedMixedCollisionRegion(region: VoxelWorldMixedRegion, bytes: U
     }
     const type = packed.typeNames[packed.typeIds[i]] ?? "";
     const index = x + region.size.x * (z + region.size.z * y);
-    if (type === "water") {
+    if (type === WATER_BLOCK_ID) {
       setBit(water, index);
       hasWater = true;
     } else if (materialIsSolid(type)) {
@@ -352,7 +337,7 @@ async function createVoxelWorldCollisionWorld(
 
   const readPage = async (pageRef: VoxelWorldRegionPageRef): Promise<VoxelWorldRegionPage> => {
     const bytes = await readVoxelWorldPartBytes(delivery, pageRef.data, opts?.signal);
-    throwIfAborted(opts?.signal);
+    opts?.signal?.throwIfAborted();
     const decoded = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
     const page = parseVoxelWorldRegionPage(decoded, {
       gridSize: manifest.gridSize,
@@ -371,7 +356,7 @@ async function createVoxelWorldCollisionWorld(
   };
 
   const loadNear = async (rawX: number, rawZ: number, radius: number, rawY?: number) => {
-    throwIfAborted(opts?.signal);
+    opts?.signal?.throwIfAborted();
     const nextBounds = loadBoundsAround(transform, rawX, rawZ, radius, rawY);
     const distance = (cells: CellBounds) => distanceToCells(cells, rawX, rawY ?? transform.bounds.maxY, rawZ);
     const wantedPages = new Set(pageRefs
@@ -423,14 +408,14 @@ async function createVoxelWorldCollisionWorld(
     let lastYield = performance.now();
     // unloaded regions are solid so stay ahead of a falling player
     await forEachConcurrent(wantedMixed, rawY == null ? 1 : WORLD_COLLISION_LOAD_CONCURRENCY, async (region) => {
-      throwIfAborted(opts?.signal);
+      opts?.signal?.throwIfAborted();
       await loadMixedRegion(region);
       if (performance.now() - lastYield >= 8) {
         await yieldToMainThread();
         lastYield = performance.now();
       }
     });
-    throwIfAborted(opts?.signal);
+    opts?.signal?.throwIfAborted();
   };
 
   const centerRawX = Math.floor(transform.centerX);
@@ -448,7 +433,7 @@ async function createVoxelWorldCollisionWorld(
         .filter((region) => containsColumn(regionCellBounds(region), rawX, rawZ))
         .sort((a, b) => b.origin.y + b.size.y - a.origin.y - a.size.y);
       for (const region of candidates) {
-        throwIfAborted(opts?.signal);
+        opts?.signal?.throwIfAborted();
         const cells = regionCellBounds(region);
         const upperTop = cells.maxY + 1 - transform.originY;
         if (top !== null && upperTop <= top) break;
@@ -459,7 +444,7 @@ async function createVoxelWorldCollisionWorld(
         let loaded = loadedMixedRegions.get(region.key);
         if (!loaded) {
           const bytes = await readVoxelWorldPartBytes(delivery, region.data, opts?.signal);
-          throwIfAborted(opts?.signal);
+          opts?.signal?.throwIfAborted();
           loaded = buildLoadedMixedCollisionRegion(region, bytes);
           await yieldToMainThread();
         }
@@ -481,7 +466,7 @@ async function createVoxelWorldCollisionWorld(
       await inspectRegions((await readPage(page)).regions);
       await yieldToMainThread();
     }
-    throwIfAborted(opts?.signal);
+    opts?.signal?.throwIfAborted();
     return top;
   };
 
@@ -499,7 +484,6 @@ async function createVoxelWorldCollisionWorld(
   });
 
   return {
-    height: transform.height,
     spawnPosition,
     collides(position) {
       const feetY = position.y - EXPLORER_EYE_HEIGHT;
@@ -523,7 +507,7 @@ async function createVoxelWorldCollisionWorld(
       const cells = playerCellBounds(transform, position);
       for (const region of nearbyRegions(cells)) {
         if (region.kind === "uniform") {
-          if (region.type === "water" && intersectsBounds(regionCellBounds(region), cells)) return true;
+          if (region.type === WATER_BLOCK_ID && intersectsBounds(regionCellBounds(region), cells)) return true;
         } else {
           const loaded = loadedMixedRegions.get(region.key);
           if (loaded && mixedIntersects(loaded, cells, "water")) return true;
@@ -583,11 +567,11 @@ export async function createExplorerCollisionWorld(
     maxX = Math.max(maxX, x);
     maxY = Math.max(maxY, y);
     maxZ = Math.max(maxZ, z);
-    hasWaterBlocks ||= type === "water";
+    hasWaterBlocks ||= type === WATER_BLOCK_ID;
 
     if ((i + 1) % YIELD_EVERY_BLOCKS === 0) {
       opts?.onProgress?.({ processedBlocks: i + 1, totalBlocks: blockCount * 2 });
-      throwIfAborted(opts?.signal);
+      opts?.signal?.throwIfAborted();
       await yieldToMainThread();
     }
   }
@@ -621,9 +605,9 @@ export async function createExplorerCollisionWorld(
     const y = (packed ? packed.positions[i * 3 + 1] : block!.y) - minY;
     const z = (packed ? packed.positions[i * 3 + 2] : block!.z) - minZ;
     const type = packed ? packed.typeNames[packed.typeIds[i]] : block!.type;
-    if (type === "water" && water) {
+    if (type === WATER_BLOCK_ID && water) {
       setBit(getChunk(water, chunkKey(x, y, z)), cellBit(x, y, z));
-    } else if (type !== "lava") {
+    } else if (materialIsSolid(type)) {
       setBit(getChunk(solids, chunkKey(x, y, z)), cellBit(x, y, z));
     }
 
@@ -632,11 +616,11 @@ export async function createExplorerCollisionWorld(
         processedBlocks: blockCount + i + 1,
         totalBlocks: blockCount * 2,
       });
-      throwIfAborted(opts?.signal);
+      opts?.signal?.throwIfAborted();
       await yieldToMainThread();
     }
   }
-  throwIfAborted(opts?.signal);
+  opts?.signal?.throwIfAborted();
   opts?.onProgress?.({ processedBlocks: blockCount * 2, totalBlocks: blockCount * 2 });
 
   // Meshes are centered on X/Z and shifted to minY, so collision and spawn use
@@ -672,26 +656,8 @@ export async function createExplorerCollisionWorld(
     return false;
   };
 
-  const topAtCenterColumn = () => {
-    const x = Math.floor(-worldMinX);
-    const z = Math.floor(-worldMinZ);
-    if (x < 0 || x >= width || z < 0 || z >= depth) return null;
-    for (let y = height - 1; y >= 0; y -= 1) {
-      const key = chunkKey(x, y, z);
-      const bit = cellBit(x, y, z);
-      if (hasBit(solids.get(key) ?? null, bit) || hasBit(water?.get(key) ?? null, bit)) return y + 1;
-    }
-    return null;
-  };
-  const centerTop = topAtCenterColumn();
-
   return {
-    height,
-    spawnPosition: {
-      x: 0,
-      y: (centerTop ?? 2) + EXPLORER_EYE_HEIGHT + SPAWN_CLEARANCE,
-      z: 0,
-    },
+    spawnPosition: { x: 0, y: height + 8, z: 0 },
     collides(position) {
       const feetY = position.y - EXPLORER_EYE_HEIGHT;
       return feetY < -COLLISION_EPSILON || intersects(position, solids);

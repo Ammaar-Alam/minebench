@@ -7,7 +7,7 @@ import {
 } from "@/lib/voxel/export";
 import type { VoxelBuild } from "@/lib/voxel/types";
 
-type WorkerRequest = {
+export type VoxelBuildExportRequest = {
   type: "export";
   requestId: string;
   format: VoxelBuildExportFormat;
@@ -15,7 +15,7 @@ type WorkerRequest = {
   palette: "simple" | "advanced";
 };
 
-type WorkerResponse =
+export type VoxelBuildExportResponse =
   | { type: "progress"; requestId: string; stage: string }
   | {
       type: "complete";
@@ -28,11 +28,11 @@ type WorkerResponse =
   | { type: "error"; requestId: string; message: string };
 
 const workerScope = self as typeof globalThis & {
-  postMessage: (message: WorkerResponse, transfer?: Transferable[]) => void;
-  onmessage: ((event: MessageEvent<WorkerRequest>) => void) | null;
+  postMessage: (message: VoxelBuildExportResponse, transfer?: Transferable[]) => void;
+  onmessage: ((event: MessageEvent<VoxelBuildExportRequest>) => void) | null;
 };
 
-function post(message: WorkerResponse, transfer?: Transferable[]) {
+function post(message: VoxelBuildExportResponse, transfer?: Transferable[]) {
   workerScope.postMessage(message, transfer);
 }
 
@@ -46,7 +46,7 @@ function exactBuffer(bytes: Uint8Array): ArrayBuffer {
   return copy.buffer;
 }
 
-workerScope.onmessage = (event: MessageEvent<WorkerRequest>) => {
+workerScope.onmessage = (event: MessageEvent<VoxelBuildExportRequest>) => {
   const message = event.data;
   if (!message || message.type !== "export") return;
 

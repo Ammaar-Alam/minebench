@@ -1,5 +1,5 @@
 import { decodeBinaryVoxelBuild, readBinaryVoxelBuildHeader } from "./binaryBuild";
-import type { VoxelMeshPayload } from "./mesh";
+import type { VoxelMeshPayload } from "./meshTypes";
 import {
   createPackedVoxelBlocks,
   isPackedVoxelBlocks,
@@ -147,6 +147,16 @@ export function packWorldMeshBatch(
     }
   }
   return { packed, halo };
+}
+
+export function packedBlocksExtent(packed: PackedVoxelBlocks): WorldRegionMeshOptions["size"] {
+  const size = { x: 1, y: 1, z: 1 };
+  for (let index = 0; index < packed.count; index += 1) {
+    size.x = Math.max(size.x, packed.positions[index * 3]! + 1);
+    size.y = Math.max(size.y, packed.positions[index * 3 + 1]! + 1);
+    size.z = Math.max(size.z, packed.positions[index * 3 + 2]! + 1);
+  }
+  return size;
 }
 
 export function buildCompactMeshPayload(

@@ -1,7 +1,7 @@
 "use client";
 
 import { ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
-import { SandboxGifExportButton, type SandboxGifExportTarget } from "@/components/sandbox/SandboxGifExportButton";
+import { SandboxGifExportButton, type SandboxGifExportTarget } from "@/components/voxel/SandboxGifExportButton";
 import { buildSystemPrompt, buildUserPrompt, buildWebPrompt } from "@/lib/ai/prompts";
 import { MAX_BLOCKS_BY_GRID, MIN_BLOCKS_BY_GRID, GRID_SIZES, PUBLIC_GRID_SIZES, type GridSize } from "@/lib/ai/limits";
 import { extractBestVoxelBuildJson } from "@/lib/ai/jsonExtract";
@@ -937,11 +937,9 @@ export function LocalLab({ allowLargeWorlds = false }: { allowLargeWorlds?: bool
             }
             gridSize={gridSize}
             palette={palette}
-            autoRotate
             isLoading={rendered.kind === "loading"}
             loadingMessage={loadingMessage}
             loadingProgress={rendered.kind === "loading" ? rendered.progress ?? undefined : undefined}
-            skipValidation={rendered.kind === "loading"}
             viewerRef={previewViewerRef}
             explorer={rendered.kind === "ready" ? {
               id: "current:imported",

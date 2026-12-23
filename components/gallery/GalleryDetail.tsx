@@ -15,11 +15,13 @@ import { VoxelEmptyState } from "@/components/voxel/VoxelEmptyState";
 import { readBuildVariantPayload } from "@/lib/arena/clientBuildResponse";
 import type { GalleryCandidatePayload, GalleryExamplePayload } from "@/lib/gallery/service";
 import { formatBuildDuration, formatBuildJsonSize } from "@/lib/buildMetrics";
+import { galleryExplorerBuildId } from "@/lib/voxel/explorerBuildId";
+import type { RenderableVoxelBuild } from "@/lib/voxel/packedBlocks";
 
 type GallerySort = "top" | "new" | "official";
 
 const SandboxGifExportButton = dynamic(
-  () => import("@/components/sandbox/SandboxGifExportButton").then((module) => module.SandboxGifExportButton),
+  () => import("@/components/voxel/SandboxGifExportButton").then((module) => module.SandboxGifExportButton),
   {
     ssr: false,
     loading: () => <button type="button" disabled className="mb-btn mb-btn-ghost h-8 px-2 text-xs text-muted">GIF</button>,
@@ -37,7 +39,7 @@ type GalleryDetailPayload = GalleryCandidatePayload & {
 };
 
 type ExampleViewerState = {
-  build: unknown | null;
+  build: RenderableVoxelBuild | null;
   loading: boolean;
   error: string | null;
 };
@@ -472,13 +474,12 @@ export function GalleryDetail({ candidate }: { candidate: GalleryDetailPayload }
         palette={example.palette}
         isLoading={loading}
         error={state?.error ?? undefined}
-        skipValidation
         viewerSize={isComparison ? "arena" : "default"}
         enableBuildExport={Boolean(build)}
         exportLabel={example.model.label}
         exportPrompt={candidate.prompt}
         explorer={build && !loading ? {
-          id: `gallery:${example.id}`,
+          id: galleryExplorerBuildId(example.id),
           model: example.model.label,
           prompt: candidate.prompt,
           source: "gallery",

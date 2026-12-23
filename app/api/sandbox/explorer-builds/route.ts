@@ -8,6 +8,7 @@ import {
 } from "@/lib/db/errors";
 import { listPublicGalleryExplorerBuilds } from "@/lib/gallery/service";
 import { prisma } from "@/lib/prisma";
+import { galleryExplorerBuildId } from "@/lib/voxel/explorerBuildId";
 
 export const runtime = "nodejs";
 
@@ -35,7 +36,7 @@ export async function GET() {
         builds: [
           ...galleryBuilds.map((build) => ({
             ...build,
-            id: `gallery:${build.id}`,
+            id: galleryExplorerBuildId(build.id),
             source: "gallery" as const,
           })),
           ...builds.map((build) => ({

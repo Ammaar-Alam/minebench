@@ -1,6 +1,6 @@
 "use client";
 
-import { GRID_SIZES, PUBLIC_GRID_SIZES, isGridSize, MAX_GENERATION_PROMPT_CHARS, type GridSize } from "@/lib/ai/limits";
+import { GRID_SIZES, PUBLIC_GRID_SIZES, isGridSize, MAX_BLOCKS_BY_GRID, MAX_GENERATION_PROMPT_CHARS, type GridSize } from "@/lib/ai/limits";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { MODEL_CATALOG, ModelKey } from "@/lib/ai/modelCatalog";
@@ -22,7 +22,7 @@ import {
 import {
   SandboxGifExportButton,
   type SandboxGifExportTarget,
-} from "@/components/sandbox/SandboxGifExportButton";
+} from "@/components/voxel/SandboxGifExportButton";
 import type { VoxelViewerHandle } from "@/components/voxel/VoxelViewer";
 import { VoxelViewerCard } from "@/components/voxel/VoxelViewerCard";
 import { GenerationPreflightDialog } from "@/components/sandbox/GenerationPreflightDialog";
@@ -36,8 +36,10 @@ import {
   saveProviderKeysToStorage,
   selectGenerationProviderKeys,
 } from "@/lib/ai/providerKeys";
+import { downloadBlob } from "@/lib/browserDownload";
 import { readClientErrorResponse } from "@/lib/clientErrorResponse";
 import { downloadSavedGenerationJson } from "@/lib/generations/download";
+import type { RenderableVoxelBuild } from "@/lib/voxel/packedBlocks";
 import type { VoxelBuild } from "@/lib/voxel/types";
 import { parseVoxelBuildSpec, validateVoxelBuild } from "@/lib/voxel/validate";
 import { getPalette } from "@/lib/blocks/palettes";
@@ -86,7 +88,8 @@ type SelectedLiveModel = (
 type ModelResult = {
   modelKey: string;
   status: "idle" | "loading" | "success" | "error";
-  voxelBuild: unknown | null;
+  voxelBuild: RenderableVoxelBuild | null;
+  sourceBuild?: RenderableVoxelBuild;
   error?: string;
   rawText?: string;
   attempt?: number;
@@ -403,17 +406,6 @@ function sanitizeFilePart(value: string) {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 48);
-}
-
-function triggerDownload(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
 }
 
 function getRawBuildJsonForExport(args: {
@@ -1008,7 +1000,7 @@ export function SandboxLive({
     const fileName = `minebench-build-${modelToken}-${promptToken}-${stamp}.json`;
     const json = typeof args.rawBuildJson === "string" ? args.rawBuildJson.trim() : "";
     if (!json) return;
-    triggerDownload(new Blob([json], { type: "application/json" }), fileName);
+    downloadBlob(new Blob([json], { type: "application/json" }), fileName);
   }
 
   function customBuildRequestModel(model: SelectedLiveModel): GenerateModelRequest {
@@ -1140,7 +1132,7 @@ export function SandboxLive({
   function applyCustomBuildStatus(args: {
     model: SelectedLiveModel;
     status: SavedGenerationPayload;
-    build?: unknown | null;
+    build?: RenderableVoxelBuild | null;
     pageUrl?: string;
     statusUrl?: string;
     eventsUrl?: string;
@@ -1641,10 +1633,11 @@ export function SandboxLive({
               return next;
             });
           } else if (evt.type === "result") {
-            let voxelBuild: unknown = evt.voxelBuild;
+            let voxelBuild: RenderableVoxelBuild = evt.voxelBuild;
+            let sourceBuild: RenderableVoxelBuild | undefined;
             let localWorld: LocalVoxelWorldOwnership | undefined;
-            if (gridSize > 512) {
-              try {
+            try {
+              if (gridSize > 512) {
                 const world = await createLocalVoxelWorld(evt.voxelBuild, {
                   gridSize,
                   palette,
@@ -1657,27 +1650,36 @@ export function SandboxLive({
                 localWorld = { worldId: world.worldId, partKeys: world.partKeys };
                 setTransientWorld(evt.modelKey, localWorld);
                 voxelBuild = attachLocalVoxelWorldResolver(world.build);
-              } catch (error) {
-                if (isAbortError(error)) throw error;
+              } else {
                 releaseTransientWorld(evt.modelKey);
-                setResults((prev) => {
-                  const next = new Map(prev);
-                  const existing = next.get(evt.modelKey);
-                  next.set(evt.modelKey, {
-                    modelKey: evt.modelKey,
-                    status: "error",
-                    voxelBuild: null,
-                    error: error instanceof Error ? error.message : "World could not be prepared",
-                    rawText: existing?.rawText,
-                    startedAt: existing?.startedAt,
-                    submittedPrompt: existing?.submittedPrompt ?? submittedPrompt,
-                  });
-                  return next;
+                // live results arrive as the shapes the model wrote
+                const expanded = validateVoxelBuild(evt.voxelBuild, {
+                  gridSize,
+                  palette: getPalette(palette),
+                  maxBlocks: MAX_BLOCKS_BY_GRID[gridSize],
                 });
-                continue;
+                if (!expanded.ok) throw new Error(expanded.error);
+                voxelBuild = expanded.value.build;
+                sourceBuild = evt.voxelBuild;
               }
-            } else {
+            } catch (error) {
+              if (isAbortError(error)) throw error;
               releaseTransientWorld(evt.modelKey);
+              setResults((prev) => {
+                const next = new Map(prev);
+                const existing = next.get(evt.modelKey);
+                next.set(evt.modelKey, {
+                  modelKey: evt.modelKey,
+                  status: "error",
+                  voxelBuild: null,
+                  error: error instanceof Error ? error.message : "World could not be prepared",
+                  rawText: existing?.rawText,
+                  startedAt: existing?.startedAt,
+                  submittedPrompt: existing?.submittedPrompt ?? submittedPrompt,
+                });
+                return next;
+              });
+              continue;
             }
             setResults((prev) => {
               const next = new Map(prev);
@@ -1686,6 +1688,7 @@ export function SandboxLive({
                 modelKey: evt.modelKey,
                 status: "success",
                 voxelBuild,
+                sourceBuild,
                 attempt: existing?.attempt,
                 retryReason: undefined,
                 metrics: evt.metrics,
@@ -1816,7 +1819,7 @@ export function SandboxLive({
     const providerName = model.providerLabel;
     const isDurableResult = Boolean(r?.customBuildId);
     const rawBuildJsonForExport = getRawBuildJsonForExport({
-      voxelBuild: isDurableResult ? undefined : r?.voxelBuild ?? undefined,
+      voxelBuild: isDurableResult ? undefined : r?.sourceBuild ?? r?.voxelBuild ?? undefined,
       rawJsonText: isDurableResult ? undefined : r?.rawText,
     });
     const hasJsonExport = Boolean(rawBuildJsonForExport);
@@ -1846,6 +1849,7 @@ export function SandboxLive({
         title={model.displayName}
         subtitle={providerName}
         voxelBuild={r?.status === "success" ? r.voxelBuild : previewBuild}
+        sourceBuild={r?.sourceBuild}
         gridSize={cardGridSize}
         animateIn={r?.status === "success"}
         isLoading={r?.status === "loading"}
@@ -1860,7 +1864,6 @@ export function SandboxLive({
         loadingMessage={isDurableResult ? r?.currentStage : undefined}
         palette={cardPalette}
         viewerRef={viewerRef}
-        skipValidation={isDurableResult}
         onBuildMetrics={
           r?.status === "success"
             ? (metrics) => enqueueVoxelMetric("sandbox", "full", metrics)

@@ -7,7 +7,7 @@ import {
 import { packVoxelBlocks } from "../../../lib/voxel/packedBlocks";
 import { createVoxelMeshFacts } from "../../../lib/voxel/meshFacts";
 import { getPalette } from "../../../lib/blocks/palettes";
-import type { SerializedMeshBucket } from "../../../lib/voxel/mesh";
+import type { SerializedMeshBucket } from "../../../lib/voxel/meshBuckets";
 
 function testWorkerMeshingVariousMaterials() {
   const palette = getPalette("simple");
@@ -118,6 +118,10 @@ function testGoldenFixtureParity() {
   ]);
   const payload = buildMeshPayload(packed, allowed);
   assert.deepEqual(buildMeshPayloadFromFacts(createVoxelMeshFacts(packed), allowed), payload);
+  assert.deepEqual(
+    buildMeshPayloadFromFacts(createVoxelMeshFacts(packed), allowed, true),
+    buildMeshPayload(packed, allowed, undefined, true),
+  );
 
   // frozen from the preoptimization mesher so byte changes require deliberate review
   // atlas rebuilds may change only the packed uv bytes
@@ -147,7 +151,7 @@ function testGoldenFixtureParity() {
     },
   );
 
-  assert.ok(buildMeshPayload(packed, allowed, 4).filteredBlockCount <= 4);
+  assert.ok(buildMeshPayload({ ...packed, count: 4 }, allowed).filteredBlockCount <= 4);
 }
 
 function main() {

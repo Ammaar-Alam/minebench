@@ -6,7 +6,7 @@ import {
   getSandboxSocialSafeInsets,
 } from "../../lib/sandbox/gifExportLayout";
 
-const SOURCE_PATH = "components/sandbox/SandboxGifExportButton.tsx";
+const SOURCE_PATH = "components/voxel/SandboxGifExportButton.tsx";
 const sourceText = readFileSync(SOURCE_PATH, "utf8");
 const benchmarkSourceText = readFileSync("components/sandbox/SandboxBenchmark.tsx", "utf8");
 const benchmarkRouteSourceText = readFileSync("app/api/sandbox/benchmark/route.ts", "utf8");

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-const path = "components/sandbox/SandboxGifExportButton.tsx";
+const path = "components/voxel/SandboxGifExportButton.tsx";
 const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const functionText = (name: string) => {
   const node = source.statements.find((statement) => ts.isFunctionDeclaration(statement) && statement.name?.text === name);
@@ -11,7 +11,7 @@ const functionText = (name: string) => {
   return node.getText(source);
 };
 const code = ts.transpileModule(
-  ["createAbortError", "throwIfAborted", "buildPaletteSampleFrames", "buildPaletteSamples", "buildGifBlob"]
+  ["buildPaletteSampleFrames", "buildPaletteSamples", "buildGifBlob"]
     .map(functionText).join("\n").replace("import.meta.url", '"https://minebench.test/export.js"') + "\nbuildGifBlob;",
   { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
 ).outputText;

@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { getPalette } from "../../../lib/blocks/palettes";
-import { createVoxelGroup, createVoxelGroupFromMeshPayload, type VoxelGroup } from "../../../lib/voxel/mesh";
+import { createVoxelGroupAsync, createVoxelGroupFromMeshPayload } from "../../../lib/voxel/mesh";
+import type { VoxelGroup } from "../../../lib/voxel/meshTypes";
 import { buildMeshPayload } from "../../../lib/voxel/mesh.worker";
 import { packVoxelBlocks } from "../../../lib/voxel/packedBlocks";
 import { buildWorldRegionGreedyMeshPayload } from "../../../lib/voxel/worldRegionMesh";
 import { WORLD_QUAD_TINT_LEAVES, WORLD_QUAD_TINT_WHITE, WORLD_QUAD_TINTS } from "../../../lib/voxel/worldQuadData";
+import { decodeWorldMeshPayload, encodeWorldMeshPayload } from "../../../lib/voxel/worldMesh";
 import { createVoxelWorldScene } from "../../../lib/voxel/worldScene";
 
 const palette = getPalette("advanced");
@@ -48,7 +50,7 @@ async function main() {
       assert.equal((words[offset + 1] >>> 10) & 1023, 1);
     }
 
-    const local = createVoxelGroup(build, palette, new THREE.Texture());
+    const local = await createVoxelGroupAsync(build, palette, new THREE.Texture());
     const uniform = await createVoxelWorldScene({ manifest: {
       kind: "voxel_world", version: 1, gridSize: 8192, palette: "advanced", leafSize: 64,
       source: { format: "build_json", sha256: "a".repeat(64), evaluatorVersion: 1 },
@@ -60,7 +62,9 @@ async function main() {
     for (let offset = 0; offset < savedWords.length; offset += 4) savedWords[offset + 3] &= ~3;
     const savedGeometry = savedWords.slice();
     compact.worldQuads!.cutout = savedWords;
-    const mixed = createVoxelGroupFromMeshPayload(compact, new THREE.Texture());
+    const saved = decodeWorldMeshPayload(encodeWorldMeshPayload(compact));
+    const correctedWords = saved.worldQuads!.cutout!;
+    const mixed = createVoxelGroupFromMeshPayload(saved, new THREE.Texture());
     try {
       for (const [name, model] of [["local", local], ["uniform", uniform]] as const) {
         const geometry = leafMesh(model).geometry;
@@ -69,14 +73,14 @@ async function main() {
       }
       const mesh = leafMesh(mixed);
       assert.equal((mesh.customDepthMaterial as THREE.MeshDepthMaterial).alphaTest, 0.45, `${id} depth pass retains cutout alpha`);
-      for (let offset = 0; offset < savedWords.length; offset += 1) {
-        assert.equal(savedWords[offset], offset % 4 === 3 ? savedGeometry[offset] | tintIndex : savedGeometry[offset],
+      for (let offset = 0; offset < correctedWords.length; offset += 1) {
+        assert.equal(correctedWords[offset], offset % 4 === 3 ? savedGeometry[offset] | tintIndex : savedGeometry[offset],
           `${id} saved mesh changes only its tint bits`);
       }
       const textureData = (mesh.geometry.userData.worldQuadTexture as THREE.DataTexture).image.data;
       assert.ok(textureData instanceof Uint32Array);
-      assert.deepEqual(Array.from(textureData.slice(0, savedWords.length)),
-        Array.from(savedWords), `${id} uploads the corrected saved tint`);
+      assert.deepEqual(Array.from(textureData.slice(0, correctedWords.length)),
+        Array.from(correctedWords), `${id} uploads the corrected saved tint`);
     } finally {
       local.dispose();
       uniform.dispose();

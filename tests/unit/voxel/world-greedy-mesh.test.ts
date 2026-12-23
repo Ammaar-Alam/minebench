@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { ATLAS } from "../../../lib/blocks/atlas";
 import { getPalette } from "../../../lib/blocks/palettes";
 import { DIRS, type Direction } from "../../../lib/voxel/ambientOcclusion";
-import type { VoxelMeshPayload } from "../../../lib/voxel/mesh";
+import type { VoxelMeshPayload, WorldQuadPayload } from "../../../lib/voxel/meshTypes";
 import { buildMeshPayload } from "../../../lib/voxel/mesh.worker";
 import type { SerializedMeshBucket } from "../../../lib/voxel/meshBuckets";
 import { packVoxelBlocks } from "../../../lib/voxel/packedBlocks";
@@ -12,7 +12,6 @@ import {
   WORLD_QUAD_COLORS,
   WORLD_QUAD_WORDS,
   type WorldQuadBucketName,
-  type WorldQuadPayload,
 } from "../../../lib/voxel/worldQuadData";
 
 const allowed = getPalette("simple").map((entry) => entry.id);
@@ -548,7 +547,7 @@ function decodeCompactPayload(payload: CompactMeshPayload): DecodedMeshPayload {
   const compact = compactPayload(buildWorldRegionGreedyMeshPayload(packed, allowed, {
     size: { x: 2, y: 1, z: 2 },
   }));
-  const worker = compactPayload(buildMeshPayload(packed, allowed, undefined, {
+  const worker = compactPayload(buildMeshPayload(packed, allowed, {
     size: { x: 2, y: 1, z: 2 },
   }));
   const decoded = decodeCompactPayload(compact);
@@ -556,6 +555,12 @@ function decodeCompactPayload(payload: CompactMeshPayload): DecodedMeshPayload {
   assert.deepEqual(
     worker.worldQuads,
     buildCompactMeshPayload(packed, allowed, { size: { x: 2, y: 1, z: 2 } }).worldQuads,
+  );
+  assert.deepEqual(buildMeshPayload(packed, allowed, undefined, true).worldQuads, worker.worldQuads);
+  const misplaced = packVoxelBlocks([{ x: 0, y: -1, z: 0, type: "stone" }]);
+  assert.ok(
+    buildMeshPayload(misplaced, allowed, undefined, true).opaque,
+    "Previews with misplaced blocks must still draw",
   );
   assertLegacyBucketsNull(compact);
   assert.equal(compact.filteredBlockCount, 4);

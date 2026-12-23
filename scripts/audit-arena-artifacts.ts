@@ -117,7 +117,7 @@ function verifySnapshotPayload(
   const blocks = payload.voxelBuild?.blocks;
   if (!Array.isArray(blocks)) return "snapshot voxelBuild.blocks missing";
 
-  // The client trusts serverValidated and skips voxel validation, comparing the
+  // The client skips voxel validation, comparing the
   // received length against the count in buildLoadHints. A truncated blocks
   // array therefore leaves the viewer unready and voting blocked while still
   // carrying a valid envelope, so the audit has to check the same total.
@@ -248,7 +248,7 @@ function verifyStreamPayload(
       if (complete) return `stream artifact has a chunk after complete at line ${index + 1}`;
       const blocks = event.blocks;
       if (!Array.isArray(blocks)) return `stream chunk at line ${index + 1} has no blocks array`;
-      // Production trusts the stream's serverValidated flag and skips voxel
+      // Production skips voxel
       // validation, gating readiness on array length alone, so malformed or
       // null entries render as missing or phantom geometry while still
       // enabling voting. Spot-check entries in every chunk.

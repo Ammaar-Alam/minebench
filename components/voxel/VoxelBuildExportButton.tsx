@@ -6,30 +6,19 @@ import {
   toObjectBackedVoxelBuild,
   type RenderableVoxelBuild,
 } from "@/lib/voxel/packedBlocks";
+import type {
+  VoxelBuildExportRequest,
+  VoxelBuildExportResponse,
+} from "@/components/voxel/voxelBuildExport.worker";
+import { downloadBlob } from "@/lib/browserDownload";
 
 type Props = {
   build: RenderableVoxelBuild | null;
-  // blocks for a build delivered as a mesh
-  loadBuild?: () => Promise<RenderableVoxelBuild>;
   palette: "simple" | "advanced";
   fileLabel?: string;
   promptText?: string;
-  disabled?: boolean;
-  disabledReason?: string;
   className?: string;
 };
-
-type WorkerResponse =
-  | { type: "progress"; requestId: string; stage: string }
-  | {
-      type: "complete";
-      requestId: string;
-      extension: VoxelBuildExportFormat;
-      mimeType: string;
-      stats: VoxelBuildExportStats;
-      bytes: ArrayBuffer;
-    }
-  | { type: "error"; requestId: string; message: string };
 
 type ExportStatus =
   | { type: "idle" }
@@ -67,37 +56,18 @@ function buildFileName(extension: string, fileLabel?: string, promptText?: strin
   return `${parts.join("-")}.${extension}`;
 }
 
-function downloadBuffer(buffer: ArrayBuffer, mimeType: string, fileName: string) {
-  const blob = new Blob([buffer], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.rel = "noopener";
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-}
-
 function formatStats(stats: VoxelBuildExportStats) {
   if (typeof stats.triangleCount === "number") {
     return `${stats.triangleCount.toLocaleString()} triangles`;
-  }
-  if (typeof stats.volume === "number") {
-    return `${stats.exportedBlockCount.toLocaleString()} blocks`;
   }
   return `${stats.exportedBlockCount.toLocaleString()} blocks`;
 }
 
 export function VoxelBuildExportButton({
   build,
-  loadBuild,
   palette,
   fileLabel,
   promptText,
-  disabled,
-  disabledReason,
   className,
 }: Props) {
   const menuId = useId();
@@ -106,7 +76,7 @@ export function VoxelBuildExportButton({
   const [menuOpen, setMenuOpen] = useState(false);
   const [status, setStatus] = useState<ExportStatus>({ type: "idle" });
   const isWorking = status.type === "working";
-  const isDisabled = disabled || !build || Boolean(build.world) || isWorking;
+  const isDisabled = !build || Boolean(build.world) || isWorking;
 
   useEffect(() => {
     return () => {
@@ -149,7 +119,7 @@ export function VoxelBuildExportButton({
     setStatus({ type: "working", requestId, format, stage: "Preparing" });
     setMenuOpen(false);
 
-    const source = build.mesh && loadBuild ? await loadBuild().catch(() => null) : build;
+    const source = build.loadBlocks ? await build.loadBlocks().catch(() => null) : build;
     // closed or restarted meanwhile
     if (workerRef.current !== worker) return;
     if (!source) {
@@ -159,7 +129,7 @@ export function VoxelBuildExportButton({
       return;
     }
 
-    worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+    worker.onmessage = (event: MessageEvent<VoxelBuildExportResponse>) => {
       const message = event.data;
       if (!message || message.requestId !== requestId) return;
 
@@ -176,8 +146,10 @@ export function VoxelBuildExportButton({
         return;
       }
 
-      const fileName = buildFileName(message.extension, fileLabel, promptText);
-      downloadBuffer(message.bytes, message.mimeType, fileName);
+      downloadBlob(
+        new Blob([message.bytes], { type: message.mimeType }),
+        buildFileName(message.extension, fileLabel, promptText),
+      );
       setStatus({ type: "done", format, stats: message.stats });
     };
 
@@ -195,7 +167,7 @@ export function VoxelBuildExportButton({
       format,
       build: toObjectBackedVoxelBuild(source),
       palette,
-    });
+    } satisfies VoxelBuildExportRequest);
   };
 
   const statusText =
@@ -218,7 +190,7 @@ export function VoxelBuildExportButton({
         disabled={isDisabled}
         onClick={() => setMenuOpen((open) => !open)}
         className="mb-btn mb-btn-ghost h-8 w-8 border border-border/70 bg-bg/55 p-0 text-muted shadow-sm backdrop-blur-sm hover:border-accent/60 hover:bg-accent/10 hover:text-fg disabled:cursor-not-allowed disabled:opacity-45"
-        title={disabledReason ?? (build?.world ? "Download JSON to export this world" : "Export build")}
+        title={build?.world ? "Download JSON to export this world" : "Export build"}
       >
         <svg
           aria-hidden="true"

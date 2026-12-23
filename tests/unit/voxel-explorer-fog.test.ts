@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
 import * as THREE from "three";
-import { enableExplorerFog, enableExplorerSkyGradient } from "@/lib/voxel/explorerFog";
-import { enableExplorerShadows } from "@/lib/voxel/explorerShadows";
+import { enableExplorerFog, enableExplorerSkyGradient } from "@/components/voxel/explorer/sky";
+import { enableExplorerShadows } from "@/components/voxel/explorer/shadows";
 import { configureWorldQuadMesh, createWorldQuadGeometry } from "@/lib/voxel/worldQuadGeometry";
 
 function compile(material: THREE.Material, kind: "lambert" | "basic") {

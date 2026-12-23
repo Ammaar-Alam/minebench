@@ -1,5 +1,9 @@
 const GALLERY_BUILD_PREFIX = "gallery:";
 
+export function galleryExplorerBuildId(id: string): string {
+  return `${GALLERY_BUILD_PREFIX}${id}`;
+}
+
 export function parseExplorerBuildId(value: string):
   | { source: "gallery"; id: string }
   | { source: "benchmark"; id: string } {

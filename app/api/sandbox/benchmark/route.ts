@@ -47,7 +47,6 @@ type ModelOption = {
 type BenchmarkBuild = {
   buildId: string;
   checksum: string | null;
-  serverValidated: boolean;
   buildRef: ArenaBuildRef;
   previewRef: ArenaBuildRef;
   buildLoadHints: ArenaBuildLoadHints;
@@ -373,7 +372,6 @@ export async function GET(req: Request) {
       return {
         buildId: build.id,
         checksum,
-        serverValidated: Boolean(prepared),
         buildRef,
         previewRef,
         buildLoadHints: effectiveHints,

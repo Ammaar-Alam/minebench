@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {
   setExplorerViewBob,
   type ExplorerViewBobTransform,
-} from "@/lib/voxel/explorerViewBob";
+} from "@/components/voxel/explorer/viewBob";
 
 const bob: ExplorerViewBobTransform = { x: 0, y: 0, roll: 0, pitch: 0 };
 

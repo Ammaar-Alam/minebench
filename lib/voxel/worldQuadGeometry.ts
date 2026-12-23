@@ -1,8 +1,14 @@
 import * as THREE from "three";
 import { ATLAS } from "@/lib/blocks/atlas";
 import { ATLAS_SAMPLE_GLSL } from "@/lib/voxel/atlasSampling";
-import type { VoxelGroup } from "@/lib/voxel/mesh";
-import { WORLD_QUAD_COLORS } from "@/lib/voxel/worldQuadData";
+import type { VoxelGroup, WorldQuadPayload } from "@/lib/voxel/meshTypes";
+import {
+  WORLD_QUAD_BUCKET_NAMES,
+  WORLD_QUAD_COLORS,
+  worldQuadFace,
+  worldQuadPlane,
+  type WorldQuadBucketName,
+} from "@/lib/voxel/worldQuadData";
 
 const QUADS_PER_INSTANCE = 64;
 const QUAD_TEXTURE_WIDTH = 2048;
@@ -235,8 +241,8 @@ function configureSurfaceCulling(mesh: THREE.Mesh, anchor: readonly [number, num
   const words = data.image.data as Uint32Array;
   const faces: { face: number; start: number; count: number; plane: number }[] = [];
   for (let index = 0; index < count; index += 1) {
-    const face = (words[index * 4 + 1]! >>> 20) & 7;
-    const plane = words[index * 4]! & 1023;
+    const face = worldQuadFace(words[index * 4 + 1]!);
+    const plane = worldQuadPlane(words[index * 4]!);
     let group = faces.at(-1);
     if (group?.face !== face) {
       if (faces.some((entry) => entry.face === face) || faces.length === 6) return null;
@@ -274,11 +280,11 @@ function configureSurfaceCulling(mesh: THREE.Mesh, anchor: readonly [number, num
           const position = cameraPosition.getComponent(axis) + anchor[axis];
           const positive = group.face === 0 || group.face === 3 || group.face === 4;
           let low = group.start, high = low + group.count;
-          if (position < (words[low * 4]! & 1023)) high = low;
+          if (position < worldQuadPlane(words[low * 4]!)) high = low;
           else if (position > group.plane) low = high;
           while (low < high) {
             const mid = (low + high) >>> 1;
-            const plane = words[mid * 4]! & 1023;
+            const plane = worldQuadPlane(words[mid * 4]!);
             if (positive ? plane <= position : plane < position) low = mid + 1;
             else high = mid;
           }
@@ -332,6 +338,57 @@ export function configureWorldQuadMesh(
     geometry.removeEventListener("dispose", disposeDepth);
   };
   geometry.addEventListener("dispose", disposeDepth);
+}
+
+export function addWorldQuadMeshes(
+  group: THREE.Group,
+  worldQuads: WorldQuadPayload,
+  materials: Record<WorldQuadBucketName, THREE.Material>,
+  bounds: VoxelGroup["bounds"],
+): void {
+  const addQuads = (kind: WorldQuadBucketName, material: THREE.Material, words: Uint32Array | null, depthOnly: boolean) => {
+    if (!words) return;
+    const pageWords = WORLD_QUAD_TEXTURE_CAPACITY * 4;
+    for (let offset = 0; offset < words.length; offset += pageWords) {
+      const geometry = createWorldQuadGeometry(words.subarray(offset, offset + pageWords), bounds);
+      const pageMaterial = offset === 0 ? material : material.clone();
+      if (!geometry) continue;
+      const mesh = new THREE.Mesh(geometry, pageMaterial);
+      configureWorldQuadMesh(mesh, worldQuads.anchor, kind === "water");
+      if (kind === "water") mesh.renderOrder = 1;
+      if (depthOnly) {
+        mesh.visible = false;
+        mesh.userData.worldDepthRole = "replacement";
+      } else if (kind === "transparent" && worldQuads.transparentDepth) {
+        mesh.userData.worldDepthRole = "source";
+      }
+      group.add(mesh);
+    }
+  };
+  for (const kind of WORLD_QUAD_BUCKET_NAMES) addQuads(kind, materials[kind], worldQuads[kind], false);
+  if (worldQuads.transparentDepth) {
+    addQuads("transparent", materials.transparent.clone(), worldQuads.transparentDepth.quads, true);
+  }
+
+  for (const [pages, material, depthOnly] of [
+    [worldQuads.surfaces ?? [], materials.opaque, false],
+    [worldQuads.transparentDepth?.surfaces ?? [], materials.transparent, true],
+  ] as const) for (const page of pages) {
+    const geometry = createWorldQuadGeometry(page.quads, bounds);
+    if (!geometry) continue;
+    // keep texture residency from retaining the other decoded mesh buckets
+    const texels = page.texels.byteLength === page.texels.buffer.byteLength ? page.texels : page.texels.slice();
+    const texture = new THREE.DataTexture(texels, page.width, page.height, THREE.RedIntegerFormat, THREE.UnsignedIntType);
+    texture.internalFormat = "R32UI";
+    texture.needsUpdate = true;
+    const mesh = new THREE.Mesh(geometry, material.clone());
+    configureWorldQuadMesh(mesh, worldQuads.anchor, false, texture);
+    if (depthOnly) {
+      mesh.visible = false;
+      mesh.userData.worldDepthRole = "replacement";
+    }
+    group.add(mesh);
+  }
 }
 
 export function renderWorldQuadDepth(meshes: readonly THREE.Mesh[], render: () => void): void {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
 import * as THREE from "three";
-import { enableExplorerShadows } from "@/lib/voxel/explorerShadows";
+import { enableExplorerShadows } from "@/components/voxel/explorer/shadows";
 import { configureWorldQuadMesh, createWorldQuadGeometry } from "@/lib/voxel/worldQuadGeometry";
 
 type Vec2 = { x: number; y: number };

@@ -5,6 +5,7 @@ import {
   type RenderableVoxelBuild,
 } from "@/lib/voxel/packedBlocks";
 import { isVoxelOccluder } from "@/lib/voxel/renderVisibility";
+import { yieldToMainThread } from "@/lib/yieldToMainThread";
 
 const BLOCK_LIGHT_MAX_LEVEL = 15;
 const BLOCK_LIGHT_OCCLUDER = 0x80;
@@ -30,20 +31,6 @@ type ExplorerLightingOptions = {
   signal?: AbortSignal;
   onProgress?: (stage: string) => void;
 };
-
-function throwIfAborted(signal?: AbortSignal) {
-  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-}
-
-async function yieldToMainThread(signal?: AbortSignal) {
-  throwIfAborted(signal);
-  const schedulerApi = (globalThis as typeof globalThis & {
-    scheduler?: { yield?: () => Promise<void> };
-  }).scheduler;
-  if (typeof schedulerApi?.yield === "function") await schedulerApi.yield();
-  else await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  throwIfAborted(signal);
-}
 
 function blockFlags(type: string): number {
   return (
@@ -310,62 +297,4 @@ export async function applyExplorerBlockLighting(
     );
     enableExplorerBlockLight(mesh.material);
   }
-}
-
-export function setExplorerWorldFog(
-  camera: THREE.PerspectiveCamera,
-  fog: THREE.Fog,
-  bloomFog: THREE.Fog,
-  viewDistance: number,
-): void {
-  fog.far = Math.max(camera.near, viewDistance);
-  fog.near = fog.far * 0.2;
-  camera.far = Math.max(camera.near * 2, fog.far + 64);
-  camera.updateProjectionMatrix();
-  bloomFog.near = fog.near;
-  bloomFog.far = fog.far;
-  bloomFog.color.set(0x000000);
-}
-
-export function getExplorerWorldFogDistance(size: { x: number; z: number }): number {
-  return THREE.MathUtils.clamp(Math.max(size.x, size.z) * 0.55, 1_024, 2_048);
-}
-
-export function renderExplorerBloomOverlay(
-  renderer: { autoClear: boolean },
-  render: () => void,
-): void {
-  const autoClear = renderer.autoClear;
-  renderer.autoClear = false;
-  try {
-    render();
-  } finally {
-    renderer.autoClear = autoClear;
-  }
-}
-
-export function getExplorerMeteorOpacity(
-  elapsed: number,
-  delay: number,
-  duration: number,
-): number {
-  if (![elapsed, delay, duration].every(Number.isFinite) || duration <= 0) return 0;
-  const progress = (elapsed - delay) / duration;
-  return progress > 0 && progress < 1 ? Math.sin(Math.PI * progress) : 0;
-}
-
-export function isExplorerSunRayVisible(
-  x: number,
-  y: number,
-  z: number,
-  margin = 1.2,
-): boolean {
-  return (
-    [x, y, z, margin].every(Number.isFinite) &&
-    margin > 0 &&
-    Math.abs(x) <= margin &&
-    Math.abs(y) <= margin &&
-    z >= -1 &&
-    z <= 1
-  );
 }
