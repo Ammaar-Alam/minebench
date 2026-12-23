@@ -110,6 +110,9 @@ async function main() {
     "persisted snapshot delivery must require the artifact selected by the runtime",
   );
   assert.ok(fullSnapshotRequirements[0]?.refs[0]?.path.endsWith(`/full-${checksum}.json`));
+  const smallBuildKinds = persistedSnapshotClass.required.map((requirement) => requirement.kind);
+  assert.ok(smallBuildKinds.includes("snapshot-mesh"), "every build needs a finished mesh");
+  assert.ok(!smallBuildKinds.includes("snapshot-mesh-facts"));
 
   const malformedChecksum = expectedArtifactRequirements({
     id: "build-3",

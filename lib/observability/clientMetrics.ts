@@ -130,13 +130,14 @@ export function enqueueDeliveryMetric(params: {
   ).toLowerCase();
   const isGzip = encoding.includes("gzip");
   const compressed = Boolean(params.compressed || isGzip);
-  const largeBuildFormat = { mbq3: "mesh", mbf1: "mesh-facts", v4: "binary", ndjson: null }[
-    params.requestedFormat
-  ];
+  const bestFormat = {
+    mbq3: "mesh",
+    mbf1: params.blockCount >= ARENA_MESH_FACTS_MIN_BLOCKS ? "mesh-facts" : "binary",
+    v4: "binary",
+    ndjson: null,
+  }[params.requestedFormat];
   const optimized =
-    largeBuildFormat !== null &&
-    params.servedFormat ===
-      (params.blockCount >= ARENA_MESH_FACTS_MIN_BLOCKS ? largeBuildFormat : "binary") &&
+    params.servedFormat === bestFormat &&
     (source === "artifact" || source === "artifact-redirect");
   enqueueClientMetric({
     kind: "delivery",
