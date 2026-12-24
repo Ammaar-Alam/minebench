@@ -46,6 +46,7 @@ const OUTPUT_CEILINGS: readonly { tokens: number; ids: readonly string[] }[] = [
       "gemini-3.5-flash",
       "gemini-3-flash-preview",
       "deepseek/deepseek-v3.2",
+      "inkling-2-mini",
     ],
   },
   {
