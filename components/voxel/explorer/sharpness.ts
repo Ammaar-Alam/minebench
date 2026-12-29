@@ -21,9 +21,10 @@ export function createExplorerSharpness() {
       // something other than pixels is the limit
       settled = true;
       share /= STEP;
-    } else if (share * STEP * pixelRatio >= 1) {
-      fpsBefore = fps;
-      share *= STEP;
+    } else {
+      const lower = share * STEP * pixelRatio >= 1;
+      fpsBefore = lower ? fps : 0;
+      if (lower) share *= STEP;
     }
     return share;
   };
