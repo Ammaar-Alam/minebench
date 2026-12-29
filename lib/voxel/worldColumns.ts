@@ -209,9 +209,8 @@ export function buildWorldColumn(
   const batches: ColumnBatch[] = [];
   for (let batchRow = 0; batchRow < leafRows; batchRow += LEAVES) {
     let batch: { bounds: ColumnBounds; blockCount: number } | null = null;
+    const first = regions.length;
     for (let leaf = batchRow * LEAVES * LEAVES; leaf < Math.min(leafRows, batchRow + LEAVES) * LEAVES * LEAVES; leaf += 1) {
-      const rows = leafBoxes[leaf];
-      if (!rows) continue;
       const x = left + (leaf % LEAVES) * LEAF;
       const z = front + (Math.floor(leaf / LEAVES) % LEAVES) * LEAF;
       const y = Math.floor(leaf / (LEAVES * LEAVES)) * LEAF;
@@ -220,7 +219,12 @@ export function buildWorldColumn(
         x2: Math.min(x + LEAF - 1, root.x2), y2: Math.min(y + LEAF - 1, maxY), z2: Math.min(z + LEAF - 1, root.z2),
       };
       if (area.x1 > area.x2 || area.y1 > area.y2 || area.z1 > area.z2) continue;
-      const region = encodeRegion(grid, area, rows, { left, front, minY }, paletteIds, occluders, levels);
+      const middle = (((area.y1 + area.y2) >> 1) - minY + 1) * layer
+        + (((area.z1 + area.z2) >> 1) - front + PAD) * PADDED + ((area.x1 + area.x2) >> 1) - left + PAD;
+      // air the sky reaches needs no region, enclosed air keeps the rooms around it connected
+      const enclosed = cells[middle]! < grid.lit;
+      if (!leafBoxes[leaf] && !enclosed) continue;
+      const region = encodeRegion(grid, area, leafBoxes[leaf] ?? new Uint32Array(), { left, front, minY }, paletteIds, occluders, levels, enclosed);
       leafBoxes[leaf] = undefined;
       if (!region) continue;
       regions.push(region);
@@ -230,7 +234,10 @@ export function buildWorldColumn(
       batch.bounds.y1 = Math.min(batch.bounds.y1, area.y1); batch.bounds.y2 = Math.max(batch.bounds.y2, area.y2);
       batch.bounds.z1 = Math.min(batch.bounds.z1, area.z1); batch.bounds.z2 = Math.max(batch.bounds.z2, area.z2);
     }
-    if (!batch) continue;
+    if (!batch?.blockCount) {
+      regions.length = first;
+      continue;
+    }
     const bounds = toWorldBounds(batch.bounds);
     const base = ((batch.bounds.y1 - minY) * PADDED + batch.bounds.z1 - front + PAD - 1) * PADDED + batch.bounds.x1 - left + PAD - 1;
     batches.push({ bounds, blockCount: batch.blockCount, payload: meshCells(grid, base, bounds.size, paletteIds, true)! });
@@ -253,6 +260,7 @@ function encodeRegion(
   paletteIds: string[],
   occluders: Uint8Array,
   levels: Uint8Array,
+  keepEmpty: boolean,
 ): ColumnRegion | null {
   const { cells, lit } = grid;
   const mask = lit - 1;
@@ -291,7 +299,7 @@ function encodeRegion(
       }
     }
   }
-  if (blockCount === 0) return null;
+  if (blockCount === 0 && !keepEmpty) return null;
 
   // light that no brighter cell in here explains comes from outside
   const lamps: number[] = [];

@@ -38,6 +38,8 @@ const regionBaseSchema = z.object({ key: keySchema, origin: pointSchema, size: s
 const uniformRegionSchema = regionBaseSchema.extend({ kind: z.literal("uniform"), type: z.string().trim().min(1).max(128) }).strict();
 const mixedRegionSchema = regionBaseSchema.extend({
   kind: z.literal("mixed"),
+  // 0 for the air inside large halls
+  blockCount: countSchema,
   format: z.enum(["mbv4", "boxes"]),
   coordinateSpace: z.literal("local"),
   data: partRefSchema,

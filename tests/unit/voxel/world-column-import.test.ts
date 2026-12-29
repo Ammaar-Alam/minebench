@@ -140,6 +140,23 @@ async function main() {
     assert.equal(broken.getResidentStats().meshBatches, 0, "a section that fails to load keeps its simplified mesh");
     broken.dispose();
 
+    // a sealed hall wider than the rooms loaded around the camera
+    const hall = await createLocalVoxelWorldForTest(source([
+      [0, 0, 0, 383, 0, 383, "stone"], [0, 192, 0, 383, 192, 383, "stone"], [0, 1, 0, 0, 191, 383, "stone"],
+      [383, 1, 0, 383, 191, 383, "stone"], [1, 1, 0, 382, 191, 0, "stone"], [1, 1, 383, 382, 191, 383, "stone"],
+    ]), { ...columns, gridSize: 2048 });
+    assert.equal(parseVoxelWorldManifest(hall.build.world!.manifest, { allowLocalBlobRefs: true }).ok, true);
+    const sealed = await createVoxelWorldScene({ manifest: hall.build.world!.manifest, resolvePart: hall.readPart }, getPalette("simple"), new THREE.Texture());
+    const curtain = sealed.group.getObjectByName("VoxelWorldInteriors")!.children.find((child) => child instanceof THREE.Mesh)!;
+    for (const eye of [new THREE.Vector3(1, 5, 2), new THREE.Vector3(1, 97, 2)]) {
+      await settle(eye, Infinity, sealed);
+      for (const [x, y, z] of [[1, 0, 0.1], [-1, 0, 0.1], [0.1, 0, 1], [0.1, 0, -1], ...(eye.y < 64 ? [[0.01, 1, 0.01], [1, 1, 0.1]] : [])]) {
+        const hits = new THREE.Raycaster(eye, new THREE.Vector3(x, y, z).normalize()).intersectObject(curtain);
+        assert.ok(hits.length > 0, `the sky must not show from ${eye.y} toward ${x},${y},${z}`);
+      }
+    }
+    sealed.dispose();
+
     const collision = await createExplorerCollisionWorld({ version: "1.0", blocks: [], world: delivery });
     const at = (x: number, y: number, z: number) => ({ x: x + 0.5 - 16_384, y, z: z + 0.5 - 16_384 });
     await collision.updateActiveCamera?.(at(edge - 10, 14.7, edge - 10));
