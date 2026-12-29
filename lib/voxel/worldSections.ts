@@ -141,7 +141,7 @@ export function createWorldSections(
         }
 
         // a finer mesh stays until it is a little too detailed, so the edge does not flicker
-        const ideal = Math.max(scaleAt(entry, away * 0.95, blockPixels), Math.min(entry.shown ?? Infinity, scaleAt(entry, away, blockPixels)));
+        const ideal = reachable ? Math.max(scaleAt(entry, away * 0.95, blockPixels), Math.min(entry.shown ?? Infinity, scaleAt(entry, away, blockPixels))) : base(entry);
         const loaded = entry.scales.filter((scale) => (entry.levels.get(scale) ?? "loading") !== "loading");
         const shown = loaded.findLast((scale) => scale <= ideal) ?? loaded[0];
         entry.shown = shown;

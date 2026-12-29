@@ -260,6 +260,16 @@ async function main(): Promise<void> {
     sections.update({ position: new THREE.Vector3(20_000, 10, 10), distance: 2_048, blockPixels: 1_000, step: 1 });
     assert.deepEqual(visible(), ["far:1"]);
 
+    // sections behind the fog keep only their simplest mesh
+    for (const distance of [Infinity, 2_048]) {
+      do {
+        sections.update({ position: new THREE.Vector3(17_000, 10, 10), distance, blockPixels: 1_000, step: 1 });
+        await flush();
+      } while (!sections.isSettled());
+      assert.equal(alive.has("far:4"), distance === Infinity);
+    }
+    assert.deepEqual([...alive].sort(), ["far:8", "near:8"]);
+
     // a coarser mesh changes little by little, above a finer one that is fully drawn
     const steps = new Set<number>();
     for (let x = 20_000; x >= 14_000; x -= 25) {
