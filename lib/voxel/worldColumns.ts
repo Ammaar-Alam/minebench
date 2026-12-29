@@ -187,8 +187,9 @@ export function buildWorldColumn(
     if (levels[code] === 0) return;
     for (let y = y1 - minY + 1; y <= y2 - minY + 1; y += 1) for (let z = z1; z <= z2; z += 1) {
       const start = (y * PADDED + z) * PADDED;
-      // a later box can have replaced the lamp
-      for (let x = x1; x <= x2; x += 1) if ((cells[start + x]! & (grid.lit - 1)) === code) lamps.push(start + x);
+      // a later box can have replaced the lamp, and buried ones light nothing
+      for (let cell = start + x1; cell <= start + x2; cell += 1) if ((cells[cell]! & (grid.lit - 1)) === code &&
+        (cells[cell - 1] === 0 || cells[cell + 1] === 0 || cells[cell - PADDED] === 0 || cells[cell + PADDED] === 0 || cells[cell - layer] === 0 || cells[cell + layer] === 0)) lamps.push(cell);
     }
   });
   spreadLamps(grid, height, Object.assign([], { [BLOCK_LIGHT_MAX_LEVEL]: lamps }));
