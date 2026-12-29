@@ -12,7 +12,7 @@ export function promisifyRequest<T>(request: IDBRequest<T>): Promise<T> {
 export function waitForTransaction(tx: IDBTransaction): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
+    // a failed request aborts the transaction, which only then has the error
     tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted"));
-    tx.onerror = () => reject(tx.error ?? new Error("IndexedDB transaction failed"));
   });
 }

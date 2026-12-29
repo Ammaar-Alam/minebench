@@ -463,6 +463,7 @@ export function createExplorerAtmosphere(
   let nightTarget = false;
   let nightBlend = 0;
   let moonLightActive = false;
+  let aimed: THREE.Vector3 | undefined;
   let atmosphereTime = 0;
   let nightElapsed = 0;
   let nextShowerAt = 10;
@@ -530,14 +531,16 @@ export function createExplorerAtmosphere(
     const { bounds } = voxelGroup;
     const moved = reach && shadowCenter.distanceToSquared(camera.position) > WORLD_SHADOW_UPDATE_DISTANCE ** 2;
     const settled = !isVoxelWorldScene(voxelGroup) || voxelGroup.isSettled();
+    const direction = moonLightActive ? MOON_DIRECTION : SUN_DIRECTION;
     // without a map the graphics card refuses to draw anything that receives shadows
-    if (sun.shadow.map && !moved && !(shadowStale && settled)) return;
+    if (sun.shadow.map && direction === aimed && !moved && !(shadowStale && settled)) return;
     shadowStale = false;
+    aimed = direction;
     shadowCenter.copy(camera.position);
     aimLight(
       reach ? camera.position.clone().setY(bounds.center.y) : bounds.center.clone(),
       reach ?? Math.max(8, bounds.radius),
-      moonLightActive ? MOON_DIRECTION : SUN_DIRECTION,
+      direction,
     );
   };
   const prepareVoxelMeshes = (group: THREE.Object3D) => {
@@ -708,11 +711,7 @@ export function createExplorerAtmosphere(
       atmosphere.starMaterials[layer].opacity = nightBlend * twinkle;
     }
 
-    const shouldUseMoonLight = nightBlend >= 0.5;
-    if (shouldUseMoonLight !== moonLightActive && voxelGroup) {
-      moonLightActive = shouldUseMoonLight;
-      shadowStale = true;
-    }
+    moonLightActive = nightBlend >= 0.5;
 
     if (reducedMotion || !nightTarget || nightBlend < 0.9) {
       atmosphere.meteorGroup.visible = false;

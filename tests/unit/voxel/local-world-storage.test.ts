@@ -60,6 +60,8 @@ async function main() {
             req.onsuccess?.call(req, {} as Event);
           } catch (error) {
             finished = true;
+            // the failed request reports first, the transaction knows why once it aborts
+            tx.onerror?.call(tx, {} as Event);
             Object.assign(tx, { error });
             tx.onabort?.call(tx, {} as Event);
           } finally {
