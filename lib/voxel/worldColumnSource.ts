@@ -134,8 +134,8 @@ export async function parseBoxRange(
   while (!finished) {
     if (bytes[position] === 93 || (!first && position >= owned && !isLast)) break;
     if (bytes[position] !== 123 || !matches(bytes, position + 1, '"x1":')) {
-      // the last range can start inside the footer
-      if (range.start > 0 && isLast && count === 0) break;
+      // the last range can start after every box
+      if (range.start > 0 && isLast && bytes[position] !== 123) break;
       unsupported();
     }
     position += 6;

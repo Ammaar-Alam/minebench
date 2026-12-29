@@ -9,6 +9,22 @@ import {
 
 type RecordValue = { worldId: string; touchedAt: number; byteSize: number; key?: string; bytes?: Uint8Array | Blob; partKeys?: string[] };
 type StoreName = "parts" | "worlds";
+
+// older Node versions have no lock manager
+const held: string[] = [];
+const locks = {
+  async request(name: string, ...rest: unknown[]) {
+    held.push(name);
+    try {
+      return await (rest.at(-1) as () => unknown)();
+    } finally {
+      held.splice(held.indexOf(name), 1);
+    }
+  },
+  query: async () => ({ held: held.map((name) => ({ name })), pending: [] }),
+};
+Object.defineProperty(globalThis, "navigator", { value: { locks }, configurable: true });
+
 type TransactionLog = { stores: string[]; mode: IDBTransactionMode; reads: string[]; writes: string[] };
 
 async function main() {

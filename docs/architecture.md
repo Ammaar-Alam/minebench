@@ -116,8 +116,16 @@ Viewers reuse stored mesh parts without invoking the generation worker. Part URL
 carry the part checksum from the manifest; the server serves a matching checksum
 as immutable and rejects a stale one, so reopening a world or entering Explore
 reads parts from the browser cache instead of downloading them again. Rendering
-still retains the complete surface geometry; fog reduces drawing work, not memory
-residency. World extent alone does not predict processing cost or frame rate.
+still retains the complete surface geometry of a hosted world; fog reduces drawing
+work, not memory residency. World extent alone does not predict processing cost or
+frame rate.
+
+Administrators can also import files with grids up to 32,768 in the browser. Workers
+build canonical box files of at least 32 MiB in 512-block columns and add simplified
+meshes for each section. The viewer draws distant sections from the simplified
+meshes and loads interiors near the camera. The finished import stays in IndexedDB,
+so the same file opens again without rebuilding. Raise `COLUMN_IMPORT_VERSION` in
+`lib/voxel/worldColumnMessages.ts` when the stored parts change.
 
 Administrators can inspect a saved import and publish it with a descriptive Gallery
 prompt. Imported provenance remains distinct from model-generated results. File

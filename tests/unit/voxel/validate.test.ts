@@ -138,6 +138,13 @@ async function main() {
   if (oversizedPrimitive.ok) throw new Error("Expected primitive expansion to be bounded");
   assert.match(oversizedPrimitive.error, /Too many blocks/);
 
+  const wide = validateVoxelBuild(
+    { version: "1.0", blocks: [{ x: 8192, y: 0, z: 0, type: "stone" }, { x: 0, y: 16, z: 0, type: "glass" }, { x: 32_767, y: 32_767, z: 32_767, type: "stone" }] },
+    { gridSize: 32_768, palette: getPalette("simple"), maxBlocks: 100 },
+  );
+  assert.equal(wide.ok, true);
+  if (wide.ok) assert.equal(wide.value.build.blocks.length, 3, "far apart blocks must not replace each other");
+
   const require = createRequire(import.meta.url);
   const memoryResult = spawnSync(
     process.execPath,

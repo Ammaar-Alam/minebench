@@ -209,12 +209,13 @@ async function main() {
 
   for (const text of [
     '{"version":"1.0","boxes":[], "lines":[],"blocks":[]}',
+    '{"version":"1.0","boxes":[{"x1":0,"y1":0,"z1":0,"x2":0,"y2":0,"z2":1,"type":"stone"},{"type":"stone","x1":1,"y1":0,"z1":0,"x2":1,"y2":0,"z2":1}],"lines":[],"blocks":[]}',
     '{"version":"1.0","boxes":[{"x1":0,"y1":0,"z1":0,"x2":0,"y2":0,"z2":1.5,"type":"stone"}],"lines":[],"blocks":[]}',
     '{"version":"1.0","boxes":[{"x1":0,"y1":0,"z1":0,"x2":0,"y2":0,"z2":1,"type":"stone"},],"lines":[],"blocks":[]}',
     '{"version":"1.0","boxes":[{"x1":0,"y1":0,"z1":0,"x2":0,"y2":0,"z2":1,"type":"stone"}],"lines":[],"blocks":[{"x":1,"y":1,"z":1,"type":"stone"}]}',
     '{"version":"1.0","boxes":[{"x1":0,"y1":0,"z1":0,"x2":0,"y2":0,"z2":1,"type":"st\\u006fne"}],"lines":[],"blocks":[]}',
     '{"version":"1.0","boxes":[{"x1":0,"y1":0,"z1":0,"x2":0,"y2":0,"z2":1,"type":"stone"}],"lines":[],"blocks":[]',
-  ]) for (const size of [text.length, 40]) {
+  ]) for (const size of [text.length, 40, Math.max(40, text.lastIndexOf("{"))]) {
     await assert.rejects(async () => {
       const blob = new Blob([text]);
       for (let start = 0; start < blob.size; start += size) {
