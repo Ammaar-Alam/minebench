@@ -1,18 +1,22 @@
 const SLOW_FPS = 50;
-const SLOW_READINGS = 3;
+const READINGS = 3;
 const STEP = 0.8;
 
 // slow graphics cards draw fewer pixels, the share only goes down while that helps
 // so the picture settles instead of switching back and forth
 export function createExplorerSharpness() {
   let share = 1;
-  let slow = 0;
+  // readings in a row, slow ones count up and smooth ones down
+  let streak = 0;
   let fpsBefore = 0;
   let settled = false;
   return (fps: number, pixelRatio: number): number => {
-    slow = settled || fps >= SLOW_FPS ? 0 : slow + 1;
-    if (slow < SLOW_READINGS) return share;
-    slow = 0;
+    if (settled) return share;
+    streak = fps < SLOW_FPS ? Math.max(streak, 0) + 1 : Math.min(streak, 0) - 1;
+    // the last step helped, so a later slowdown is a new one
+    if (streak === -READINGS) fpsBefore = 0;
+    if (streak < READINGS) return share;
+    streak = 0;
     if (fps < fpsBefore * 1.1) {
       // something other than pixels is the limit
       settled = true;
