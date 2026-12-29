@@ -1,4 +1,4 @@
-import { isGridSize, type GridSize } from "@/lib/ai/limits";
+import { isGridSize, type GridSize, type LocalGridSize } from "@/lib/ai/limits";
 import { extractBestVoxelBuildJson } from "@/lib/ai/jsonExtract";
 import { readBuildVariantPayload } from "@/lib/arena/clientBuildResponse";
 import { getPalette } from "@/lib/blocks/palettes";
@@ -18,7 +18,7 @@ type Palette = "simple" | "advanced";
 type ParseSource = "build-json" | "tool-call";
 
 type ResolvedSettings = {
-  gridSize: GridSize;
+  gridSize: LocalGridSize;
   palette: Palette;
 };
 
@@ -27,9 +27,9 @@ type ParseRequest = {
   requestId: number;
   rawText: string;
   file?: File;
-  gridSize: GridSize;
+  gridSize: LocalGridSize;
   palette: Palette;
-  maxBlocksByGrid: Record<GridSize, number>;
+  maxBlocksByGrid: Record<LocalGridSize, number>;
   allowLargeWorlds?: boolean;
 };
 
@@ -606,7 +606,7 @@ async function runParse(request: ParseRequest) {
         receivedBlocks: manifest.exactBlockCount,
         totalBlocks: manifest.exactBlockCount,
         source,
-        resolved: { gridSize: manifest.gridSize as GridSize, palette: manifest.palette },
+        resolved: { gridSize: manifest.gridSize as LocalGridSize, palette: manifest.palette },
         ...(localWorld ? { localWorld } : {}),
       } satisfies CompleteMessage);
     };
@@ -670,7 +670,7 @@ async function runParse(request: ParseRequest) {
     let baseBuild: VoxelBuild | null = null;
     let totalBlocks: number | null = null;
     let source: ParseSource = "build-json";
-    let resolvedGridSize: GridSize = request.gridSize;
+    let resolvedGridSize: LocalGridSize = request.gridSize;
     let resolvedPalette: Palette = request.palette;
     const sourceWarnings: string[] = [];
 

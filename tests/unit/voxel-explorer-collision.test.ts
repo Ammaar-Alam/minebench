@@ -525,7 +525,7 @@ async function main() {
         version: "1.0",
         blocks: [
           { x: 0, y: 0, z: 0, type: "stone" },
-          { x: 8192, y: 0, z: 0, type: "stone" },
+          { x: 32_768, y: 0, z: 0, type: "stone" },
         ],
       }),
     /supported grid/,

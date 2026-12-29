@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { Lensflare, LensflareElement } from "three/examples/jsm/objects/Lensflare.js";
 import { BloomPass } from "three/examples/jsm/postprocessing/BloomPass.js";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
-import { CopyShader } from "three/examples/jsm/shaders/CopyShader.js";
 import { enableExplorerShadows } from "@/components/voxel/explorer/shadows";
 import {
   enableExplorerFog,
@@ -13,8 +12,11 @@ import {
   renderExplorerBloomOverlay,
   setExplorerWorldFog,
 } from "@/components/voxel/explorer/sky";
+import { WORLD_LAMP_POWER } from "@/lib/voxel/blockLight";
 import type { VoxelGroup } from "@/lib/voxel/meshTypes";
 import { renderWorldQuadDepth } from "@/lib/voxel/worldQuadGeometry";
+import type { VoxelWorldManifest } from "@/lib/voxel/world";
+import { isVoxelWorldScene } from "@/lib/voxel/worldScene";
 
 const BLOOM_RENDER_SCALE = 0.25;
 const EMISSIVE_LAYER = 1;
@@ -35,6 +37,14 @@ const NIGHT_FOG_COLOR = new THREE.Color(0x0b1830);
 const SUN_FLARE_COLOR = new THREE.Color(0xffdf9f);
 const STAR_LAYER_COUNT = 3;
 const STARS_PER_LAYER = 560;
+const WORLD_SHADOW_UPDATE_DISTANCE = 256;
+const FULL_SCREEN_VERTEX_SHADER = `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
 
 function createSunHaloTexture(): THREE.Texture {
   const canvas = document.createElement("canvas");
@@ -333,12 +343,14 @@ export function createExplorerAtmosphere(
   scene: THREE.Scene,
   camera: THREE.PerspectiveCamera,
   renderer: THREE.WebGLRenderer,
-  worldSize?: { x: number; y: number; z: number },
+  world?: VoxelWorldManifest,
 ) {
   const atmosphere = createSkyObjects();
   const { sun } = atmosphere;
   const background = new THREE.Color();
   const sceneFog = new THREE.Fog(DAYLIGHT_COLOR);
+  // a frame draws the scene several times, render updates it once
+  scene.matrixWorldAutoUpdate = false;
   scene.background = background;
   scene.fog = sceneFog;
   scene.add(atmosphere.root, atmosphere.hemisphere, atmosphere.ambient, sun, sun.target);
@@ -348,6 +360,9 @@ export function createExplorerAtmosphere(
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
+  const worldSize = world?.bounds?.size;
+  // far parts are drawn as larger blocks
+  const simplified = world?.mesh?.batches.some((batch) => batch.detail) ?? false;
   const worldFogDistance = worldSize && getExplorerWorldFogDistance(worldSize);
   const worldCameraFar = worldSize
     && Math.max(2_048, Math.hypot(worldSize.x, worldSize.y, worldSize.z) * 1.25) * 3;
@@ -355,6 +370,8 @@ export function createExplorerAtmosphere(
     explorerDaySky: { value: atmosphere.sky.material.map! },
     explorerNightSky: { value: atmosphere.nightSky.material.map! },
     explorerNightBlend: { value: 0 },
+    // replaces the value world materials start with
+    worldLampPower: { value: WORLD_LAMP_POWER.day },
   };
   const bloomTarget = new THREE.WebGLRenderTarget(1, 1, {
     type: THREE.HalfFloatType,
@@ -363,20 +380,34 @@ export function createExplorerAtmosphere(
   bloomTarget.texture.name = "Explorer.postEffects";
   bloomTarget.texture.generateMipmaps = false;
   const bloomPass = new BloomPass(1, 13, 2);
-  const bloomOverlayUniforms = THREE.UniformsUtils.clone(CopyShader.uniforms);
-  bloomOverlayUniforms.tDiffuse.value = bloomTarget.texture;
-  bloomOverlayUniforms.opacity.value = 0.62;
-  const bloomOverlayMaterial = new THREE.ShaderMaterial({
-    uniforms: bloomOverlayUniforms,
-    vertexShader: CopyShader.vertexShader,
-    fragmentShader: CopyShader.fragmentShader,
+  const sunRayTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  const glowMaterial = new THREE.ShaderMaterial({
+    uniforms: {
+      bloom: { value: bloomTarget.texture },
+      rays: { value: sunRayTarget.texture },
+      bloomOpacity: { value: 0 },
+      rayOpacity: { value: 0 },
+    },
+    vertexShader: FULL_SCREEN_VERTEX_SHADER,
+    fragmentShader: `
+      uniform sampler2D bloom;
+      uniform sampler2D rays;
+      uniform float bloomOpacity;
+      uniform float rayOpacity;
+      varying vec2 vUv;
+
+      void main() {
+        vec4 glow = bloomOpacity * texture2D(bloom, vUv);
+        gl_FragColor = vec4(glow.rgb * glow.a + texture2D(rays, vUv).rgb * rayOpacity, 1.0);
+      }
+    `,
     blending: THREE.AdditiveBlending,
     transparent: true,
     depthTest: false,
     depthWrite: false,
     toneMapped: false,
   });
-  const bloomOverlay = new FullScreenQuad(bloomOverlayMaterial);
+  const glowOverlay = new FullScreenQuad(glowMaterial);
   const bloomDepthMaterial = new THREE.MeshBasicMaterial({ colorWrite: false });
   const worldBloomFog = new THREE.Fog(0x000000);
   const sunRaySpriteMaterial = new THREE.SpriteMaterial({
@@ -397,13 +428,7 @@ export function createExplorerAtmosphere(
       lightPosition: { value: new THREE.Vector2(0.5, 0.5) },
       rayColor: { value: new THREE.Color(0xffd2a3) },
     },
-    vertexShader: `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = vec4(position.xy, 0.0, 1.0);
-      }
-    `,
+    vertexShader: FULL_SCREEN_VERTEX_SHADER,
     fragmentShader: `
       uniform sampler2D tDiffuse;
       uniform vec2 lightPosition;
@@ -424,8 +449,6 @@ export function createExplorerAtmosphere(
         gl_FragColor = vec4(rayColor * rays * 0.28, 1.0);
       }
     `,
-    blending: THREE.AdditiveBlending,
-    transparent: true,
     depthTest: false,
     depthWrite: false,
     toneMapped: false,
@@ -434,6 +457,9 @@ export function createExplorerAtmosphere(
 
   let voxelGroup: VoxelGroup | null = null;
   let fogActive = true;
+  // one shadow map is too coarse for simplified worlds, so it follows the camera this far
+  // and parts behind the fog are hidden, other worlds draw every part into one map
+  let reach: number | undefined;
   let nightTarget = false;
   let nightBlend = 0;
   let moonLightActive = false;
@@ -443,8 +469,11 @@ export function createExplorerAtmosphere(
   let showerStartedAt = -1;
   let showerCount = 0;
   let sunVisibility = 1;
-  let hasEmissiveMeshes = false;
+  let hasGlow = false;
+  let shadowStale = true;
+  const shadowCenter = new THREE.Vector3(Number.POSITIVE_INFINITY, 0, 0);
   const worldQuadMeshes: THREE.Mesh[] = [];
+  const preparedMaterials = new WeakSet<THREE.Material>();
 
   const setCameraFar = (far: number) => {
     camera.far = far;
@@ -456,9 +485,13 @@ export function createExplorerAtmosphere(
   };
   const setFog = (enabled: boolean) => {
     fogActive = enabled;
+    // fog decides which parts are hidden
+    shadowStale = true;
     scene.fog = enabled ? sceneFog : null;
     if (!worldFogDistance || !worldCameraFar) return;
     if (enabled) setExplorerWorldFog(camera, sceneFog, worldBloomFog, worldFogDistance);
+    // glow fades out before distant parts lose the detail that carries it
+    if (simplified) Object.assign(worldBloomFog, { near: 256, far: 640 });
     setCameraFar(enabled ? camera.far : worldCameraFar);
   };
   const setNight = (enabled: boolean) => {
@@ -469,13 +502,19 @@ export function createExplorerAtmosphere(
     showerStartedAt = -1;
     showerCount = 0;
   };
-  const aimLight = (bounds: VoxelGroup["bounds"], direction: THREE.Vector3) => {
-    const radius = Math.max(8, bounds.radius);
+  const aimLight = (center: THREE.Vector3, radius: number, direction: THREE.Vector3) => {
     const lightDistance = Math.max(80, radius * 2.2);
-    sun.target.position.copy(bounds.center);
-    sun.position.copy(bounds.center).addScaledVector(direction, lightDistance);
-    const shadowCamera = sun.shadow.camera;
     const shadowRadius = radius * 1.1;
+    // whole texel steps keep edges still while the map follows the camera
+    const texel = (2 * shadowRadius) / sun.shadow.mapSize.x;
+    const right = new THREE.Vector3(0, 1, 0).cross(direction).normalize();
+    for (const axis of [right, new THREE.Vector3().crossVectors(direction, right)]) {
+      const offset = center.dot(axis);
+      center.addScaledVector(axis, Math.round(offset / texel) * texel - offset);
+    }
+    sun.target.position.copy(center);
+    sun.position.copy(center).addScaledVector(direction, lightDistance);
+    const shadowCamera = sun.shadow.camera;
     shadowCamera.left = -shadowRadius;
     shadowCamera.right = shadowRadius;
     shadowCamera.top = shadowRadius;
@@ -486,10 +525,24 @@ export function createExplorerAtmosphere(
     sun.target.updateMatrixWorld();
     sun.shadow.needsUpdate = true;
   };
+  const updateShadow = () => {
+    if (!voxelGroup) return;
+    const { bounds } = voxelGroup;
+    const moved = reach && shadowCenter.distanceToSquared(camera.position) > WORLD_SHADOW_UPDATE_DISTANCE ** 2;
+    const settled = !isVoxelWorldScene(voxelGroup) || voxelGroup.isSettled();
+    // without a map the graphics card refuses to draw anything that receives shadows
+    if (sun.shadow.map && !moved && !(shadowStale && settled)) return;
+    shadowStale = false;
+    shadowCenter.copy(camera.position);
+    aimLight(
+      reach ? camera.position.clone().setY(bounds.center.y) : bounds.center.clone(),
+      reach ?? Math.max(8, bounds.radius),
+      moonLightActive ? MOON_DIRECTION : SUN_DIRECTION,
+    );
+  };
   const prepareVoxelMeshes = (group: THREE.Object3D) => {
-    hasEmissiveMeshes = false;
+    hasGlow = false;
     worldQuadMeshes.length = 0;
-    const preparedMaterials = new Set<THREE.Material>();
     group.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
       if (child.customDepthMaterial) worldQuadMeshes.push(child);
@@ -503,12 +556,19 @@ export function createExplorerAtmosphere(
       child.castShadow = materials.every((material) => !material.transparent);
       child.receiveShadow = true;
       if (!materials.some((material) => material instanceof THREE.MeshBasicMaterial)) return;
-      hasEmissiveMeshes = true;
+      hasGlow = true;
       child.layers.enable(EMISSIVE_LAYER);
     });
   };
+  const updateWorldMeshes = () => {
+    if (!isVoxelWorldScene(voxelGroup)) return;
+    const distance = fogActive && reach ? reach : Number.POSITIVE_INFINITY;
+    if (voxelGroup.update({ camera, distance, pixelHeight: renderer.domElement.height })) prepareVoxelMeshes(voxelGroup.group);
+    if (!voxelGroup.isSettled()) shadowStale = true;
+  };
   const setBuild = (next: VoxelGroup) => {
     voxelGroup = next;
+    reach = simplified && worldFogDistance! < next.bounds.radius ? worldFogDistance : undefined;
     prepareVoxelMeshes(next.group);
     if (!worldSize) {
       const size = next.bounds.box.getSize(new THREE.Vector3());
@@ -517,41 +577,49 @@ export function createExplorerAtmosphere(
       sceneFog.far = THREE.MathUtils.clamp(span * 1.5, 160, 512);
       setCameraFar(Math.max(1_000, sceneFog.far * 3));
     }
-    aimLight(next.bounds, SUN_DIRECTION);
     setFog(fogActive);
-    renderer.shadowMap.needsUpdate = true;
   };
   const resize = (width: number, height: number) => {
     const bloomWidth = Math.max(1, Math.round(width * BLOOM_RENDER_SCALE));
     const bloomHeight = Math.max(1, Math.round(height * BLOOM_RENDER_SCALE));
     bloomTarget.setSize(bloomWidth, bloomHeight);
     bloomPass.setSize(bloomWidth, bloomHeight);
+    sunRayTarget.setSize(bloomWidth, bloomHeight);
   };
 
   const bloomClearColor = new THREE.Color();
   const sunRayScreenPosition = new THREE.Vector3();
-  const renderPostEffects = (seconds: number) => {
+  // runs before the frame, leaving the screen and coming back costs more than the effects
+  const renderGlow = (seconds: number): boolean => {
     sunRayScreenPosition.copy(sunRaySprite.position).project(camera);
     const hasSunRays = sunVisibility > 0.01 && isExplorerSunRayVisible(
       sunRayScreenPosition.x,
       sunRayScreenPosition.y,
       sunRayScreenPosition.z,
     );
-    if (!hasSunRays && !hasEmissiveMeshes) return;
+    glowMaterial.uniforms.rayOpacity.value = Number(hasSunRays);
+    glowMaterial.uniforms.bloomOpacity.value = hasGlow ? 0.62 : 0;
+    if (!hasSunRays && !hasGlow) return false;
 
     const fog = scene.fog;
     const overrideMaterial = scene.overrideMaterial;
     const atmosphereVisible = atmosphere.root.visible;
     const layerMask = camera.layers.mask;
+    const far = camera.far;
     renderer.getClearColor(bloomClearColor);
     const clearAlpha = renderer.getClearAlpha();
     try {
       scene.background = null;
-      scene.fog = fogActive && worldSize ? worldBloomFog : null;
+      scene.fog = simplified || (fogActive && worldSize) ? worldBloomFog : null;
       atmosphere.root.visible = false;
       renderer.setClearColor(0x000000, 0);
       renderer.setRenderTarget(bloomTarget);
       camera.layers.set(0);
+      if (simplified && !hasSunRays) {
+        // nothing behind the last glow can hide one
+        camera.far = worldBloomFog.far;
+        camera.updateProjectionMatrix();
+      }
       scene.overrideMaterial = bloomDepthMaterial;
       renderWorldQuadDepth(worldQuadMeshes, () => renderer.render(scene, camera));
       scene.overrideMaterial = null;
@@ -559,15 +627,15 @@ export function createExplorerAtmosphere(
       if (hasSunRays) {
         camera.layers.set(SUN_RAY_LAYER);
         renderExplorerBloomOverlay(renderer, () => renderer.render(scene, camera));
-        renderer.setRenderTarget(null);
+        renderer.setRenderTarget(sunRayTarget);
         sunRayMaterial.uniforms.lightPosition.value.set(
           sunRayScreenPosition.x * 0.5 + 0.5,
           sunRayScreenPosition.y * 0.5 + 0.5,
         );
-        renderExplorerBloomOverlay(renderer, () => sunRayOverlay.render(renderer));
+        sunRayOverlay.render(renderer);
       }
 
-      if (hasEmissiveMeshes) {
+      if (hasGlow) {
         renderer.setRenderTarget(bloomTarget);
         renderer.clear(true, false, false);
         camera.layers.set(EMISSIVE_LAYER);
@@ -575,6 +643,8 @@ export function createExplorerAtmosphere(
       }
     } finally {
       camera.layers.mask = layerMask;
+      camera.far = far;
+      camera.updateProjectionMatrix();
       scene.background = background;
       scene.fog = fog;
       scene.overrideMaterial = overrideMaterial;
@@ -582,10 +652,9 @@ export function createExplorerAtmosphere(
       renderer.setClearColor(bloomClearColor, clearAlpha);
       renderer.setRenderTarget(null);
     }
-    if (!hasEmissiveMeshes) return;
-    bloomPass.render(renderer, bloomTarget, bloomTarget, seconds, false);
+    if (hasGlow) bloomPass.render(renderer, bloomTarget, bloomTarget, seconds, false);
     renderer.setRenderTarget(null);
-    renderExplorerBloomOverlay(renderer, () => bloomOverlay.render(renderer));
+    return true;
   };
   const update = (seconds: number, reducedMotion: boolean) => {
     nightBlend = reducedMotion
@@ -602,6 +671,7 @@ export function createExplorerAtmosphere(
     atmosphere.nightSky.visible = nightBlend > 0.001;
     atmosphere.nightSky.material.opacity = nightBlend;
     fogUniforms.explorerNightBlend.value = nightBlend;
+    fogUniforms.worldLampPower.value = THREE.MathUtils.lerp(WORLD_LAMP_POWER.day, WORLD_LAMP_POWER.night, nightBlend);
     atmosphere.hemisphere.color.lerpColors(
       DAY_HEMISPHERE_COLOR,
       NIGHT_HEMISPHERE_COLOR,
@@ -641,7 +711,7 @@ export function createExplorerAtmosphere(
     const shouldUseMoonLight = nightBlend >= 0.5;
     if (shouldUseMoonLight !== moonLightActive && voxelGroup) {
       moonLightActive = shouldUseMoonLight;
-      aimLight(voxelGroup.bounds, moonLightActive ? MOON_DIRECTION : SUN_DIRECTION);
+      shadowStale = true;
     }
 
     if (reducedMotion || !nightTarget || nightBlend < 0.9) {
@@ -690,8 +760,15 @@ export function createExplorerAtmosphere(
     const viewHeight = 2 * sunDistance * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
     sunRaySprite.scale.set(viewHeight * 0.18, viewHeight * 0.18, 1);
     atmosphere.moon.scale.set(viewHeight * 0.075, viewHeight * 0.075, 1);
+    updateWorldMeshes();
+    updateShadow();
+    scene.updateMatrixWorld();
+    camera.updateMatrixWorld();
+    const glowing = renderGlow(seconds);
+    // meshes hold their depth materials until here
+    renderer.shadowMap.needsUpdate = sun.shadow.needsUpdate;
     renderer.render(scene, camera);
-    renderPostEffects(seconds);
+    if (glowing) renderExplorerBloomOverlay(renderer, () => glowOverlay.render(renderer));
   };
   const dispose = () => {
     atmosphere.sunFlare.dispose();
@@ -699,8 +776,9 @@ export function createExplorerAtmosphere(
     sunRayMaterial.dispose();
     sunRayOverlay.dispose();
     bloomDepthMaterial.dispose();
-    bloomOverlayMaterial.dispose();
-    bloomOverlay.dispose();
+    glowMaterial.dispose();
+    glowOverlay.dispose();
+    sunRayTarget.dispose();
     bloomPass.dispose();
     bloomTarget.dispose();
     atmosphere.sky.material.map?.dispose();

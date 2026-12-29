@@ -1,10 +1,10 @@
 // sRGB byte to linear light
-const LINEAR = Float64Array.from({ length: 256 }, (_, v) => {
+export const LINEAR = Float64Array.from({ length: 256 }, (_, v) => {
   const c = v / 255;
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 });
 
-function toSrgbByte(linear: number): number {
+export function toSrgbByte(linear: number): number {
   const c = linear <= 0.0031308 ? linear * 12.92 : 1.055 * linear ** (1 / 2.4) - 0.055;
   return Math.round(Math.min(1, Math.max(0, c)) * 255);
 }

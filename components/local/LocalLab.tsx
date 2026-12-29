@@ -3,7 +3,7 @@
 import { ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { SandboxGifExportButton, type SandboxGifExportTarget } from "@/components/voxel/SandboxGifExportButton";
 import { buildSystemPrompt, buildUserPrompt, buildWebPrompt } from "@/lib/ai/prompts";
-import { MAX_BLOCKS_BY_GRID, MIN_BLOCKS_BY_GRID, GRID_SIZES, PUBLIC_GRID_SIZES, type GridSize } from "@/lib/ai/limits";
+import { MAX_BLOCKS_BY_GRID, MIN_BLOCKS_BY_GRID, GRID_SIZES, LOCAL_GRID_SIZES, PUBLIC_GRID_SIZES, isGridSize, type GridSize, type LocalGridSize } from "@/lib/ai/limits";
 import { extractBestVoxelBuildJson } from "@/lib/ai/jsonExtract";
 import { getPalette } from "@/lib/blocks/palettes";
 import {
@@ -41,9 +41,9 @@ type LocalParseWorkerRequest =
       requestId: number;
       rawText: string;
       file?: File;
-      gridSize: GridSize;
+      gridSize: LocalGridSize;
       palette: Palette;
-      maxBlocksByGrid: Record<GridSize, number>;
+      maxBlocksByGrid: Record<LocalGridSize, number>;
       allowLargeWorlds: boolean;
     }
   | {
@@ -74,7 +74,7 @@ type LocalParseWorkerResponse =
       totalBlocks: number | null;
       source: "build-json" | "tool-call";
       resolved: {
-        gridSize: GridSize;
+        gridSize: LocalGridSize;
         palette: Palette;
       };
       localWorld?: LocalVoxelWorldOwnership;
@@ -270,15 +270,17 @@ function SegmentedField({
 }
 
 export function LocalLab({ allowLargeWorlds = false }: { allowLargeWorlds?: boolean }) {
-  const [gridSize, setGridSize] = useState<GridSize>(256);
+  const [gridSize, setGridSize] = useState<LocalGridSize>(256);
   const [palette, setPalette] = useState<Palette>("simple");
 
   const defaultSystem = useMemo(() => {
-    const minBlocks = MIN_BLOCKS_BY_GRID[gridSize];
+    // the tool this prompt asks for stops at what generation offers
+    const toolGridSize = isGridSize(gridSize) ? gridSize : Math.max(...GRID_SIZES) as GridSize;
+    const minBlocks = MIN_BLOCKS_BY_GRID[toolGridSize];
     return buildSystemPrompt({
-      gridSize,
+      gridSize: toolGridSize,
       minBlocks,
-      maxBlocks: MAX_BLOCKS_BY_GRID[gridSize],
+      maxBlocks: MAX_BLOCKS_BY_GRID[toolGridSize],
       palette,
     });
   }, [gridSize, palette]);
@@ -331,7 +333,7 @@ export function LocalLab({ allowLargeWorlds = false }: { allowLargeWorlds?: bool
   const parseRequestIdRef = useRef(0);
   const streamedBlocksRef = useRef<VoxelBuild["blocks"]>([]);
   const localWorldRef = useRef<LocalVoxelWorldOwnership | null>(null);
-  const gridSizeRef = useRef<GridSize>(gridSize);
+  const gridSizeRef = useRef<LocalGridSize>(gridSize);
   const paletteRef = useRef<Palette>(palette);
 
   useEffect(() => {
@@ -689,9 +691,9 @@ export function LocalLab({ allowLargeWorlds = false }: { allowLargeWorlds?: bool
                 aria-label="Grid size"
                 className="mb-field h-12 w-full"
                 value={gridSize}
-                onChange={(event) => setGridSize(Number(event.target.value) as GridSize)}
+                onChange={(event) => setGridSize(Number(event.target.value) as LocalGridSize)}
               >
-                {(allowLargeWorlds ? GRID_SIZES : PUBLIC_GRID_SIZES).map((size) => (
+                {(allowLargeWorlds ? LOCAL_GRID_SIZES : PUBLIC_GRID_SIZES).map((size) => (
                   <option key={size} value={size}>{size}³</option>
                 ))}
               </select>

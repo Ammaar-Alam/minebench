@@ -196,7 +196,7 @@ function toRegionSize(bounds: Bounds): VoxelPoint {
   return toRegionPoint(bounds.x2 - bounds.x1 + 1, bounds.y2 - bounds.y1 + 1, bounds.z2 - bounds.z1 + 1);
 }
 
-function pushWarningCounts(
+export function pushWarningCounts(
   warnings: string[],
   droppedNegative: number,
   droppedOutOfBounds: number,

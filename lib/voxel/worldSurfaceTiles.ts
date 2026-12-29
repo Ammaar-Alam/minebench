@@ -1,7 +1,9 @@
+import { grow } from "@/lib/voxel/meshBuckets";
 import type { WorldSurfaceTilePage } from "@/lib/voxel/meshTypes";
 import {
   packWorldQuadPosition,
   packWorldQuadSize,
+  WORLD_QUAD_LIGHT_SHIFT,
   WORLD_QUAD_WORDS,
   worldQuadFace,
   worldQuadHeight,
@@ -11,16 +13,99 @@ import {
   worldQuadWidth,
 } from "@/lib/voxel/worldQuadData";
 
-const TILE_SIZE = 16;
+export const WORLD_SURFACE_TILE_SIZE = 16;
+export const WORLD_SURFACE_PAGE_WIDTH = 2048;
+const TILE_SIZE = WORLD_SURFACE_TILE_SIZE;
 const TILE_AXIS = 1024 / TILE_SIZE;
-const PAGE_WIDTH = 2048;
+const PAGE_WIDTH = WORLD_SURFACE_PAGE_WIDTH;
 const PAGE_TEXELS = PAGE_WIDTH * PAGE_WIDTH;
 const UNIT_DIMENSIONS = 1 | (1 << 10);
 const COORD_MASK = 0x3ff;
 const PACKED_FLAG_MASK = 0x7ff;
+// atlas positions are multiples of 8, so the level of lamp light fits into their low bits
+export const WORLD_TEXEL_ATLAS_MASK = 0xff3fc;
+
+// writes tiles of up to 16 x 16 cells into texture pages
+// msaa smooths the edges of solid rectangles, holes in one face per tile need far fewer faces
+export function createWorldSurfacePageWriter(holes: boolean) {
+  const surfaces: WorldSurfaceTilePage[] = [];
+  let pageTexels: Uint32Array | null = null;
+  let pageQuads = new Uint32Array(1024 * WORLD_QUAD_WORDS);
+  let pageUsed = 0;
+  let pageQuadWords = 0;
+
+  const finishPage = () => {
+    if (!pageTexels || pageQuadWords === 0) return;
+    const height = Math.ceil(pageUsed / PAGE_WIDTH);
+    const texelLength = height * PAGE_WIDTH;
+    surfaces.push({
+      quads: pageQuads.slice(0, pageQuadWords),
+      texels: texelLength === pageTexels.length ? pageTexels : pageTexels.slice(0, texelLength),
+      width: PAGE_WIDTH,
+      height,
+    });
+    pageTexels = null;
+    pageQuads = new Uint32Array(1024 * WORLD_QUAD_WORDS);
+    pageUsed = 0;
+    pageQuadWords = 0;
+  };
+
+  return {
+    // rows holds one bit per occupied cell and is cleared for the next tile
+    append(face: number, plane: number, tileU: number, tileV: number, rows: Uint32Array, cells: Uint32Array) {
+      const appendRect = (minU: number, minV: number, width: number, height: number) => {
+        if (pageUsed + height * (width + 1) > PAGE_TEXELS) finishPage();
+        pageTexels ??= new Uint32Array(PAGE_TEXELS);
+        pageQuads = grow(pageQuads, pageQuadWords + WORLD_QUAD_WORDS, pageQuadWords);
+        pageQuads[pageQuadWords] = packWorldQuadPosition(plane, tileU * TILE_SIZE + minU, tileV * TILE_SIZE + minV);
+        pageQuads[pageQuadWords + 1] = packWorldQuadSize(width, height, face);
+        pageQuads[pageQuadWords + 2] = pageUsed;
+        pageQuadWords += WORLD_QUAD_WORDS;
+
+        const start = pageUsed + height;
+        let next = start;
+        for (let row = 0; row < height; row += 1) {
+          const bits = rows[minV + row]! & ((2 ** width - 1) << minU);
+          pageTexels[pageUsed + row] = ((next - start) << 16) | (bits >>> minU);
+          for (let mask = bits; mask !== 0; mask &= mask - 1) {
+            pageTexels[next++] = cells[(minV + row) * TILE_SIZE + 31 - Math.clz32(mask & -mask)]!;
+          }
+          rows[minV + row]! &= ~bits;
+        }
+        pageUsed = next;
+      };
+
+      if (holes) {
+        const used = rows.reduce((columns, row) => columns | row, 0);
+        if (used === 0) return;
+        const minU = 31 - Math.clz32(used & -used);
+        const minV = rows.findIndex(Boolean);
+        appendRect(minU, minV, 32 - Math.clz32(used) - minU, rows.findLastIndex(Boolean) - minV + 1);
+        return;
+      }
+      for (let row = 0; row < TILE_SIZE; row += 1) {
+        while (rows[row] !== 0) {
+          const bits = rows[row]!;
+          const minU = 31 - Math.clz32(bits & -bits);
+          let width = 1;
+          while (minU + width < TILE_SIZE && (bits & (1 << (minU + width))) !== 0) width += 1;
+          const mask = (2 ** width - 1) << minU;
+          let height = 1;
+          while (row + height < TILE_SIZE && (rows[row + height]! & mask) === mask) height += 1;
+          appendRect(minU, row, width, height);
+        }
+      }
+    },
+    finish(): WorldSurfaceTilePage[] {
+      finishPage();
+      return surfaces;
+    },
+  };
+}
 
 export function packWorldSurfaceTiles(
   opaque: Uint32Array | null,
+  holes = false,
 ): { opaque: Uint32Array | null; surfaces: WorldSurfaceTilePage[] } {
   if (!opaque?.length) return { opaque: null, surfaces: [] };
   if (opaque.length % WORLD_QUAD_WORDS !== 0) throw new Error("World quad data must contain four words per face");
@@ -63,87 +148,21 @@ export function packWorldSurfaceTiles(
   }
   sorted.sort();
 
-  const surfaces: WorldSurfaceTilePage[] = [];
+  const pages = createWorldSurfacePageWriter(holes);
   const cells = new Uint32Array(TILE_SIZE * TILE_SIZE);
   const rows = new Uint32Array(TILE_SIZE);
-  let pageTexels: Uint32Array | null = null;
-  let pageQuads = new Uint32Array(1024 * WORLD_QUAD_WORDS);
-  let pageUsed = 0;
-  let pageQuadWords = 0;
   let previousKey = -1;
 
-  const finishPage = () => {
-    if (!pageTexels || pageQuadWords === 0) return;
-    const height = Math.ceil(pageUsed / PAGE_WIDTH);
-    const texelLength = height * PAGE_WIDTH;
-    surfaces.push({
-      quads: pageQuads.slice(0, pageQuadWords),
-      texels: texelLength === pageTexels.length ? pageTexels : pageTexels.slice(0, texelLength),
-      width: PAGE_WIDTH,
-      height,
-    });
-    pageTexels = null;
-    pageQuads = new Uint32Array(1024 * WORLD_QUAD_WORDS);
-    pageUsed = 0;
-    pageQuadWords = 0;
-  };
-
-  const appendQuad = (word0: number, word1: number, word2: number) => {
-    if (pageQuadWords + WORLD_QUAD_WORDS > pageQuads.length) {
-      const grown = new Uint32Array(pageQuads.length * 2);
-      grown.set(pageQuads);
-      pageQuads = grown;
-    }
-    pageQuads[pageQuadWords] = word0 >>> 0;
-    pageQuads[pageQuadWords + 1] = word1 >>> 0;
-    pageQuads[pageQuadWords + 2] = word2 >>> 0;
-    pageQuads[pageQuadWords + 3] = 0;
-    pageQuadWords += WORLD_QUAD_WORDS;
-  };
-
-  const appendRect = (minU: number, minV: number, width: number, height: number) => {
-    const wordCount = height * (width + 1);
-    if (!pageTexels) pageTexels = new Uint32Array(PAGE_TEXELS);
-    if (pageUsed + wordCount > PAGE_TEXELS) {
-      finishPage();
-      pageTexels = new Uint32Array(PAGE_TEXELS);
-    }
-
-    const key = previousKey;
-    const tileV = key % TILE_AXIS;
-    const tileU = Math.floor(key / TILE_AXIS) % TILE_AXIS;
-    const planeFace = Math.floor(key / (TILE_AXIS * TILE_AXIS));
-    const plane = planeFace % 1024;
-    const face = Math.floor(planeFace / 1024);
-    const u = tileU * TILE_SIZE + minU;
-    const v = tileV * TILE_SIZE + minV;
-    const mask = 2 ** width - 1;
-    for (let row = 0; row < height; row += 1) {
-      const cellOffset = (minV + row) * TILE_SIZE + minU;
-      pageTexels[pageUsed + row] = ((row * width) << 16) | mask;
-      pageTexels.set(cells.subarray(cellOffset, cellOffset + width), pageUsed + height + row * width);
-    }
-    appendQuad(packWorldQuadPosition(plane, u, v), packWorldQuadSize(width, height, face), pageUsed);
-    pageUsed += wordCount;
-  };
-
-  // solid rectangles so msaa smooths outlines and holes
   const finishTile = () => {
-    for (let row = 0; row < TILE_SIZE; row += 1) {
-      while (rows[row] !== 0) {
-        const bits = rows[row]!;
-        const minU = 31 - Math.clz32(bits & -bits);
-        let width = 1;
-        while (minU + width < TILE_SIZE && (bits & (1 << (minU + width))) !== 0) width += 1;
-        const mask = (2 ** width - 1) << minU;
-        let height = 0;
-        while (row + height < TILE_SIZE && (rows[row + height]! & mask) === mask) {
-          rows[row + height]! &= ~mask;
-          height += 1;
-        }
-        appendRect(minU, row, width, height);
-      }
-    }
+    const planeFace = Math.floor(previousKey / (TILE_AXIS * TILE_AXIS));
+    pages.append(
+      Math.floor(planeFace / 1024),
+      planeFace % 1024,
+      Math.floor(previousKey / TILE_AXIS) % TILE_AXIS,
+      previousKey % TILE_AXIS,
+      rows,
+      cells,
+    );
   };
 
   for (const encoded of sorted) {
@@ -169,9 +188,8 @@ export function packWorldSurfaceTiles(
     paintCells(localMinU, localMinV, localMaxU, localMaxV, texel);
   }
   finishTile();
-  finishPage();
 
-  return { opaque: kept.length ? kept : null, surfaces };
+  return { opaque: kept.length ? kept : null, surfaces: pages.finish() };
 
   function paintCells(localMinU: number, localMinV: number, localMaxU: number, localMaxV: number, texel: number): void {
     for (let row = localMinV; row <= localMaxV; row += 1) {
@@ -197,7 +215,7 @@ function packableReferenceCount(words: Uint32Array, offset: number): number {
     worldQuadFace(word1) <= 5 &&
     (word2 & 0xffff) <= COORD_MASK &&
     (word2 >>> 16) <= COORD_MASK &&
-    (word3 & ~PACKED_FLAG_MASK) === 0
+    word3 >>> (WORLD_QUAD_LIGHT_SHIFT + 4) === 0
   ) {
     const width = worldQuadWidth(word1);
     const height = worldQuadHeight(word1);
@@ -241,6 +259,47 @@ function assertSafeSortKey(encoded: number): void {
   if (!Number.isSafeInteger(encoded)) throw new Error("World surface tile batch is too large to sort safely");
 }
 
-function surfaceTexel(word2: number, word3: number): number {
-  return ((word2 & COORD_MASK) | (((word2 >>> 16) & COORD_MASK) << 10) | ((word3 & PACKED_FLAG_MASK) << 20)) >>> 0;
+export function surfaceTexel(word2: number, word3: number): number {
+  const light = (word3 >>> WORLD_QUAD_LIGHT_SHIFT) & 15;
+  return ((light & 3) | ((light >>> 2) << 10) | (word2 & COORD_MASK) | (((word2 >>> 16) & COORD_MASK) << 10) | ((word3 & PACKED_FLAG_MASK) << 20)) >>> 0;
+}
+
+export function surfaceTexelLight(texel: number): number {
+  return (texel & 3) | ((texel >>> 8) & 12);
+}
+
+// repeated walls and windows point at one copy of their texels, for loaded pages only
+export function shareWorldSurfaceTiles(page: WorldSurfaceTilePage): WorldSurfaceTilePage {
+  const { texels } = page;
+  const quads = page.quads.slice();
+  const shared = new Uint32Array(texels.length);
+  const offsets = new Map<number, number>();
+  let used = 0;
+  for (let quad = 0; quad < quads.length; quad += WORLD_QUAD_WORDS) {
+    const start = quads[quad + 2]!;
+    const height = worldQuadHeight(quads[quad + 1]!);
+    const last = texels[start + height - 1]!;
+    let length = height + (last >>> 16);
+    for (let mask = last & 0xffff; mask !== 0; mask &= mask - 1) length += 1;
+    let hash = Math.imul(length, 31) + height;
+    for (let index = start; index < start + length; index += 1) hash = Math.imul(hash ^ texels[index]!, 0x01000193) ^ (hash >>> 15);
+    let offset = offsets.get(hash);
+    if (offset !== undefined) {
+      for (let index = 0; index < length; index += 1) {
+        if (offset + index >= used || shared[offset + index] !== texels[start + index]) {
+          offset = undefined;
+          break;
+        }
+      }
+    }
+    if (offset === undefined) {
+      offset = used;
+      shared.set(texels.subarray(start, start + length), offset);
+      offsets.set(hash, offset);
+      used += length;
+    }
+    quads[quad + 2] = offset;
+  }
+  const height = Math.ceil(used / PAGE_WIDTH);
+  return { ...page, quads, texels: shared.slice(0, height * PAGE_WIDTH), height };
 }

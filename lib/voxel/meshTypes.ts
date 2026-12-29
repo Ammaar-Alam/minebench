@@ -9,6 +9,10 @@ export type WorldSurfaceTilePage = {
   texels: Uint32Array;
   width: number;
   height: number;
+  // tiles whose textures have holes
+  cutout?: boolean;
+  // cells hold plain colors instead of atlas tiles
+  colors?: boolean;
 };
 
 export type WorldQuadTransparentDepthPayload = {

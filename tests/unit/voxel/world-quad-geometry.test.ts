@@ -313,9 +313,17 @@ for (const water of [false, true]) {
     assert.equal(geometry.instanceCount, Math.ceil(actual.length / 64));
     for (let index = actual.length; index < geometry.instanceCount * 64; index += 1) assert.equal(shaderIndex(index), null, "padding emits no face");
     if (point.x === 100 || point.x === -100) assert.equal(actual.length, 195, "the GPU receives only the three facing groups");
-    mesh.onBeforeShadow(renderer, scene, camera, new THREE.OrthographicCamera(), geometry, mesh.customDepthMaterial!, renderGroup);
-    assert.deepEqual(mappedIndices(), Array.from({ length: 390 }, (_, i) => i), "shadow rendering keeps all caster faces");
   }
+  const light = new THREE.OrthographicCamera();
+  light.lookAt(new THREE.Vector3(1, -2, 3).transformDirection(mesh.matrixWorld));
+  const depth = mesh.customDepthMaterial!;
+  depth.side = THREE.BackSide;
+  mesh.onBeforeShadow(renderer, scene, camera, light, geometry, depth, renderGroup);
+  assert.deepEqual([...new Set(mappedIndices().map((index) => Math.floor(index / 65)))], [0, 3, 5], "shadows use the faces turned away from the light");
+  assert.equal(ranges[11], 195);
+  depth.side = THREE.DoubleSide;
+  mesh.onBeforeShadow(renderer, scene, camera, light, geometry, depth, renderGroup);
+  assert.equal(ranges[11], 390, "leaves cast shadows from both sides");
   for (const side of [THREE.BackSide, THREE.DoubleSide]) {
     material.side = side;
     mesh.onBeforeRender(renderer, scene, camera, geometry, material, renderGroup);

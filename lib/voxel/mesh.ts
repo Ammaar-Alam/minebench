@@ -21,7 +21,14 @@ import {
   type MeshWorkerResponse,
 } from "@/lib/voxel/mesh.worker";
 import type { WorldRegionMeshOptions } from "@/lib/voxel/worldRegionMesh";
-import { WORLD_QUAD_BUCKET_NAMES, type WorldQuadBucketName } from "@/lib/voxel/worldQuadData";
+import {
+  WORLD_GLASS_OPACITY,
+  WORLD_QUAD_BUCKET_NAMES,
+  WORLD_WATER_EMISSIVE,
+  WORLD_WATER_EMISSIVE_INTENSITY,
+  WORLD_WATER_OPACITY,
+  type WorldQuadBucketName,
+} from "@/lib/voxel/worldQuadData";
 import { addWorldQuadMeshes } from "@/lib/voxel/worldQuadGeometry";
 
 export type VoxelMeshStrategy = "local" | "worker" | "worker-facts" | "worker-fallback";
@@ -117,7 +124,6 @@ function nowMs(): number {
 }
 
 const WATER_TEXTURE_KEY = "water_still";
-const WATER_SURFACE_OPACITY = 0.60;
 
 let cachedWaterTexture: { atlasTexture: THREE.Texture; texture: THREE.Texture } | null = null;
 
@@ -141,7 +147,7 @@ export function createBucketMaterial(kind: WorldQuadBucketName, atlasTexture: TH
     map: atlasTexture,
     alphaTest: kind === "cutout" ? 0.45 : 0,
     transparent: kind === "transparent",
-    opacity: kind === "transparent" ? 0.85 : 1,
+    opacity: kind === "transparent" ? WORLD_GLASS_OPACITY : 1,
     depthWrite: kind !== "transparent",
     vertexColors: true,
   });
@@ -242,11 +248,11 @@ export function createWaterSurfaceMaterial(atlasTexture: THREE.Texture): THREE.M
     map: getWaterSurfaceTexture(atlasTexture),
     color: 0xffffff,
     transparent: true,
-    opacity: WATER_SURFACE_OPACITY,
+    opacity: WORLD_WATER_OPACITY,
     depthWrite: false,
     side: THREE.DoubleSide,
-    emissive: new THREE.Color(0x0b214f),
-    emissiveIntensity: 0.18,
+    emissive: new THREE.Color(WORLD_WATER_EMISSIVE),
+    emissiveIntensity: WORLD_WATER_EMISSIVE_INTENSITY,
     vertexColors: true,
   });
 }

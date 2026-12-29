@@ -17,14 +17,16 @@ import {
   createExplorerBlockLightGrid,
 } from "@/components/voxel/explorer/lighting";
 import { createExplorerPlayer } from "@/components/voxel/explorer/player";
+import { createExplorerSharpness } from "@/components/voxel/explorer/sharpness";
 import { getPalette } from "@/lib/blocks/palettes";
 import { createPublicMeshCacheKey } from "@/lib/voxel/meshPayloadCache";
 import type { VoxelGroup } from "@/lib/voxel/meshTypes";
 import { voxelBuildBlockCount } from "@/lib/voxel/packedBlocks";
 import { createViewerRenderer, disposeViewerRenderer, loadAtlasTexture } from "@/lib/voxel/viewerRenderer";
-import { createVoxelScene } from "@/lib/voxel/worldScene";
+import { createVoxelScene, isVoxelWorldScene } from "@/lib/voxel/worldScene";
 
 const MAX_FRAME_SECONDS = 0.05;
+const displayRatio = () => Math.min(window.devicePixelRatio || 1, 2);
 const EXPLORER_KEY_CLASS = "mb-kbd inline-flex h-5 min-w-5 items-center justify-center rounded border-current bg-transparent px-1 py-0 text-[10px] leading-none text-inherit";
 const EXPLORER_HINT_CLASS = "flex h-11 flex-col items-center justify-center gap-1";
 
@@ -99,7 +101,8 @@ function ExplorerScene({
     const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 1_000);
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = createViewerRenderer({ antialias: true });
+      // walking needs a near plane at the eye, far buildings would flicker without reversed depth
+      renderer = createViewerRenderer({ antialias: true, reversedDepthBuffer: true });
     } catch (rendererError) {
       setError(rendererError instanceof Error ? rendererError.message : "Couldn't open the explorer");
       return;
@@ -109,7 +112,7 @@ function ExplorerScene({
       scene,
       camera,
       renderer,
-      build.voxelBuild.world?.manifest.bounds?.size,
+      build.voxelBuild.world?.manifest,
     );
     atmosphereRef.current = atmosphere;
     const player = createExplorerPlayer(camera, renderer.domElement, abortController.signal, {
@@ -129,11 +132,13 @@ function ExplorerScene({
     });
     playerRef.current = player;
 
+    const sharpnessFor = createExplorerSharpness();
+    let sharpness = 1;
     const resize = () => {
       const width = mount.clientWidth;
       const height = mount.clientHeight;
       if (width <= 0 || height <= 0) return;
-      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+      const pixelRatio = displayRatio() * sharpness;
       renderer.setPixelRatio(pixelRatio);
       renderer.setSize(width, height, true);
       camera.aspect = width / height;
@@ -149,19 +154,26 @@ function ExplorerScene({
     let lastFrameAt = performance.now();
     let fpsWindowAt = lastFrameAt;
     let fpsFrames = 0;
+    let placed = false;
     const render = (now: number) => {
       const seconds = Math.min(MAX_FRAME_SECONDS, Math.max(0, (now - lastFrameAt) / 1_000));
       lastFrameAt = now;
+      fpsFrames += 1;
+      if (now - fpsWindowAt >= 750) {
+        const measured = Math.round((fpsFrames * 1_000) / (now - fpsWindowAt));
+        setFps(measured);
+        fpsFrames = 0;
+        fpsWindowAt = now;
+        const next = placed ? sharpnessFor(measured, displayRatio()) : sharpness;
+        if (next !== sharpness) {
+          sharpness = next;
+          resize();
+        }
+      }
       const reducedMotion = reducedMotionQuery.matches;
       player.update(seconds);
       atmosphere.update(seconds, reducedMotion);
       player.withViewBob(seconds, reducedMotion, () => atmosphere.render(seconds));
-      fpsFrames += 1;
-      if (now - fpsWindowAt >= 750) {
-        setFps(Math.round((fpsFrames * 1_000) / (now - fpsWindowAt)));
-        fpsFrames = 0;
-        fpsWindowAt = now;
-      }
       animationFrame = window.requestAnimationFrame(render);
     };
     animationFrame = window.requestAnimationFrame(render);
@@ -170,6 +182,7 @@ function ExplorerScene({
       const groupPromise = loadAtlasTexture().then((atlas) =>
         createVoxelScene(build.voxelBuild, getPalette(build.palette), atlas, {
           signal: abortController.signal,
+          renderer,
           cacheKey: meshCacheKey,
           onProgress(progress) {
             if (!disposed) setLoading(progress ? progress.stageLabel ?? "Building" : "");
@@ -213,11 +226,16 @@ function ExplorerScene({
             },
           );
         }
-        // no awaits until the player is placed, so shadows are ready for the first drawn frame
         atmosphere.setBuild(voxelGroup);
         scene.add(voxelGroup.group);
         await player.spawn(collisionWorld);
+        // the first update from where the player stands is what starts loading
+        if (isVoxelWorldScene(voxelGroup)) do {
+          setLoading("Loading world");
+          await new Promise((resolve) => window.setTimeout(resolve, 50));
+        } while (!disposed && !voxelGroup.isSettled());
         if (disposed) return;
+        placed = true;
         setLoading("");
         setReady(true);
       } catch (loadError) {

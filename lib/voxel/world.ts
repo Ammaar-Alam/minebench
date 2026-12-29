@@ -1,12 +1,12 @@
 import { z } from "zod";
+import { VOXEL_WORLD_MAX_GRID_SIZE, VOXEL_WORLD_MIXED_LEAF_SIZE } from "@/lib/voxel/worldLayout";
 
 export const VOXEL_WORLD_MANIFEST_VERSION = 1;
 export const VOXEL_WORLD_EVALUATOR_VERSION = 1;
-export const VOXEL_WORLD_MAX_GRID_SIZE = 8192;
-export const VOXEL_WORLD_MIXED_LEAF_SIZE = 64;
 export const VOXEL_WORLD_INLINE_REGION_LIMIT = 512;
 export const VOXEL_WORLD_REGION_PAGE_LIMIT = 2048;
 export const VOXEL_WORLD_REGION_PAGE_REF_LIMIT = 4096;
+const VOXEL_WORLD_MESH_BATCH_LIMIT = 16_384;
 
 const countSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const positiveCountSchema = countSchema.min(1);
@@ -38,7 +38,7 @@ const regionBaseSchema = z.object({ key: keySchema, origin: pointSchema, size: s
 const uniformRegionSchema = regionBaseSchema.extend({ kind: z.literal("uniform"), type: z.string().trim().min(1).max(128) }).strict();
 const mixedRegionSchema = regionBaseSchema.extend({
   kind: z.literal("mixed"),
-  format: z.literal("mbv4"),
+  format: z.enum(["mbv4", "boxes"]),
   coordinateSpace: z.literal("local"),
   data: partRefSchema,
 }).strict();
@@ -56,10 +56,12 @@ const meshBatchRefSchema = z.object({
   bounds: boundsSchema,
   blockCount: positiveCountSchema,
   data: partRefSchema,
+  // simplified copies for drawing the batch from far away, packWorldSection has 4 bits for scale
+  detail: z.array(z.object({ scale: z.number().int().min(2).max(15), data: partRefSchema }).strict()).max(6).optional(),
 }).strict();
 const meshSchema = z.object({
   version: z.string().regex(/^v[0-9]+-[a-f0-9]{64}$/),
-  batches: z.array(meshBatchRefSchema).max(VOXEL_WORLD_REGION_PAGE_REF_LIMIT),
+  batches: z.array(meshBatchRefSchema).max(VOXEL_WORLD_MESH_BATCH_LIMIT),
 }).strict();
 const manifestSchema = z.object({
   kind: z.literal("voxel_world"),
@@ -257,8 +259,13 @@ function validateManifest(manifest: VoxelWorldManifest, opts: VoxelWorldParseOpt
         throw new Error("Mesh batch is outside the world bounds");
       }
       if (batch.blockCount > volume(batch.bounds)) throw new Error("Mesh batch blockCount exceeds its bounds");
-      if (ctx.partRefs.has(batch.data.key)) throw new Error(`Duplicate world part key: ${batch.data.key}`);
-      checkPartRef(batch.data, ctx);
+      for (const { data } of [batch, ...batch.detail ?? []]) {
+        if (ctx.partRefs.has(data.key)) throw new Error(`Duplicate world part key: ${data.key}`);
+        checkPartRef(data, ctx);
+      }
+      if (batch.detail?.some(({ scale }, index) => scale <= (batch.detail![index - 1]?.scale ?? 1))) {
+        throw new Error("Mesh batch detail must run from fine to coarse");
+      }
     }
     const meshBlocks = checkedSum(manifest.mesh.batches, manifest.exactBlockCount, "mesh.blockCount");
     if (pages.length === 0 && meshBlocks !== checkedSum(regions.filter((region) => region.kind === "mixed"), worldVolume, "mixed.blockCount")) {
@@ -324,7 +331,12 @@ export function toOpaqueVoxelWorldManifest(manifest: VoxelWorldManifest): VoxelW
     ...(manifest.overview ? { overview: { ...manifest.overview, data: toOpaquePartRef(manifest.overview.data) } } : {}),
     ...(manifest.mesh ? { mesh: {
       version: manifest.mesh.version,
-      batches: manifest.mesh.batches.map((batch) => ({ ...batch, bounds: cloneBounds(batch.bounds), data: toOpaquePartRef(batch.data) })),
+      batches: manifest.mesh.batches.map((batch) => ({
+        ...batch,
+        bounds: cloneBounds(batch.bounds),
+        data: toOpaquePartRef(batch.data),
+        ...(batch.detail ? { detail: batch.detail.map(({ scale, data }) => ({ scale, data: toOpaquePartRef(data) })) } : {}),
+      })),
     } } : {}),
     regions: manifest.regions?.map(toOpaqueRegion),
     regionPages: manifest.regionPages?.map(({ delivery, ...page }) => ({
@@ -354,6 +366,17 @@ async function gunzipVoxelWorldPart(bytes: Uint8Array): Promise<Uint8Array> {
       controller.close();
     },
   }).pipeThrough(new DecompressionStream("gzip") as unknown as TransformStream<Uint8Array, Uint8Array>);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+export async function gzipVoxelWorldPart(bytes: Uint8Array): Promise<Uint8Array> {
+  if (typeof CompressionStream !== "function") {
+    throw new Error("Compressed local mesh storage is unavailable in this browser.");
+  }
+  const body = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  const stream = new Blob([body])
+    .stream()
+    .pipeThrough(new CompressionStream("gzip") as unknown as TransformStream<Uint8Array, Uint8Array>);
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 

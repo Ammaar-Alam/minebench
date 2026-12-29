@@ -117,7 +117,8 @@ export function isExplorerSunRayVisible(
     margin > 0 &&
     Math.abs(x) <= margin &&
     Math.abs(y) <= margin &&
-    z >= -1 &&
+    // behind the camera is just below 0 with reversed depth
+    z >= 0 &&
     z <= 1
   );
 }

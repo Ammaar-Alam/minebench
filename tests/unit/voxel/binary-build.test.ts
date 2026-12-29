@@ -69,7 +69,7 @@ async function main() {
     const edges: VoxelBlock[] = [
       { x: 0, y: 0, z: 0, type: "stone" },
       { x: 511, y: 511, z: 511, type: "water" },
-      { x: 8191, y: 8191, z: 8191, type: "stone" },
+      { x: 32767, y: 32767, z: 32767, type: "stone" },
     ];
     assert.deepEqual(unpackVoxelBlocks(decodeBinaryVoxelBuild(encodeBinaryVoxelBuild(edges))), edges);
 
@@ -80,9 +80,9 @@ async function main() {
 
   {
     // a coordinate outside the grid must fail loudly rather than wrap silently
-    expectFormatError(
-      () => encodeBinaryVoxelBuild([{ x: 8192, y: 0, z: 0, type: "stone" }]),
-      "coordinate above the grid",
+    assert.throws(
+      () => encodeBinaryVoxelBuild([{ x: 32768, y: 0, z: 0, type: "stone" }]),
+      /coordinate range/,
     );
     expectFormatError(
       () => encodeBinaryVoxelBuild([{ x: -1, y: 0, z: 0, type: "stone" }]),

@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { createExplorerSharpness } from "../../components/voxel/explorer/sharpness";
+
+const run = (readings: number[], pixelRatio = 2) => {
+  const sharpness = createExplorerSharpness();
+  return readings.map((fps) => Number(sharpness(fps, pixelRatio).toFixed(3)));
+};
+
+assert.deepEqual(run([60, 60, 20, 60, 40, 40, 60]), Array(7).fill(1), "short dips change nothing");
+assert.deepEqual(run([30, 30, 30, 45, 45, 45, 58, 58]), [1, 1, 0.8, 0.8, 0.8, 0.64, 0.64, 0.64], "steps down until it is smooth");
+assert.deepEqual(run([30, 30, 30, 30, 30, 30, 30, 30, 30]), [1, 1, 0.8, 0.8, 0.8, 1, 1, 1, 1], "goes back when fewer pixels do not help");
+assert.deepEqual(run([30, 30, 30, 30], 1), [1, 1, 1, 1], "never drops below one pixel per point");
+console.log("voxel explorer sharpness checks passed");

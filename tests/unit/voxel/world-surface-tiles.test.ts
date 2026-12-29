@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { packWorldSurfaceTiles } from "../../../lib/voxel/worldSurfaceTiles";
+import { packWorldSurfaceTiles, shareWorldSurfaceTiles } from "../../../lib/voxel/worldSurfaceTiles";
 import type { WorldSurfaceTilePage } from "../../../lib/voxel/meshTypes";
 import { WORLD_QUAD_WORDS } from "../../../lib/voxel/worldQuadData";
 
@@ -73,7 +73,7 @@ function decodeQuads(words: Uint32Array | null): Map<string, string> {
   return cells;
 }
 
-function decodePacked(result: PackedResult): Map<string, string> {
+function decodePacked(result: PackedResult, holes = false): Map<string, string> {
   const cells = decodeQuads(result.opaque);
   for (const page of result.surfaces) {
     assert.equal(page.width, 2048);
@@ -96,7 +96,7 @@ function decodePacked(result: PackedResult): Map<string, string> {
         const header = page.texels[texelOffset + v]! >>> 0;
         const mask = header & 0xffff;
         assert.equal(header >>> 16, seen);
-        assert.equal(mask, rowMask, "packed rectangles must have no holes");
+        if (!holes) assert.equal(mask, rowMask, "packed rectangles must have no holes");
         for (let u = 0; u < width; u += 1) {
           if ((mask & (1 << u)) === 0) continue;
           const texel = page.texels[texelOffset + height + (header >>> 16) + popcount(mask & ((1 << u) - 1))]! >>> 0;
@@ -192,6 +192,10 @@ function packsSparseTilesExactly() {
   assert.equal(page.quads[findQuad(page, 2, 20, 16, 16) + 1] & 0xfffff, 2 | (2 << 10));
 
   assertMapsEqual(decodePacked(result), decodeQuads(input));
+
+  const dense = packWorldSurfaceTiles(input, true);
+  assert.equal(dense.surfaces[0]!.quads.length / WORLD_QUAD_WORDS, 13, "a tile with holes is one face");
+  assertMapsEqual(decodePacked(dense, true), decodeQuads(input));
 }
 
 function handlesEmptyFallbackAndDeterminism() {
@@ -231,7 +235,21 @@ function rejectsMisalignedInput() {
   assert.throws(() => packWorldSurfaceTiles(new Uint32Array([1, UNIT, 2])), /four words per face/);
 }
 
+function sharesRepeatedTiles() {
+  const words: number[] = [];
+  // the same two-cell window on every plane, then one that differs
+  for (let plane = 0; plane < 400; plane += 1) {
+    words.push(...quad(0, plane, 2, 3, 1, 1, 4, 5, 6), ...quad(0, plane, 4, 4, 1, 1, plane === 399 ? 9 : 7, 5, 6));
+  }
+  const packed = packWorldSurfaceTiles(new Uint32Array(words));
+  const shared = { ...packed, surfaces: packed.surfaces.map(shareWorldSurfaceTiles) };
+  assertMapsEqual(decodePacked(shared), decodePacked(packed));
+  assert.equal(new Set(Array.from({ length: 400 }, (_, index) => shared.surfaces[0]!.quads[index * 4 + 2])).size, 2);
+  assert.ok(shared.surfaces[0]!.texels.length <= packed.surfaces[0]!.texels.length);
+}
+
 packsSparseTilesExactly();
+sharesRepeatedTiles();
 handlesEmptyFallbackAndDeterminism();
 rejectsDuplicateCells();
 rejectsMisalignedInput();

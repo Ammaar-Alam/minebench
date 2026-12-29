@@ -1,6 +1,6 @@
 import { ATLAS, hasAtlasKey } from "@/lib/blocks/atlas";
 import { hasCornerShading } from "@/lib/blocks/registry";
-import { getTextureKey, type Face } from "@/lib/blocks/textures";
+import { getTextureKey } from "@/lib/blocks/textures";
 import {
   computePackedFaceAO,
   computeVisibleFaceMask,
@@ -21,6 +21,8 @@ import {
   packWorldQuadSize,
   serializeWorldQuadBucket,
   WORLD_QUAD_FIELD_MAX,
+  WORLD_QUAD_LIGHT_SHIFT,
+  WORLD_QUAD_SIDES,
   worldQuadAtlasWord,
   worldQuadBucketFor,
   worldQuadFlipDiagonal,
@@ -37,6 +39,8 @@ export type WorldRegionMeshOptions = {
   facts?: VoxelMeshFacts;
   // draws water, glass and leaves as if hidden blocks were already removed, for whole builds only
   hiddenBlockWalls?: boolean;
+  // visible faces, neighbors and lamp light, for callers that already hold every cell
+  cells?: { visibilityMasks: Uint8Array; table: SpatialBlockLookup & { light(x: number, y: number, z: number): number } };
 };
 
 type Axis = "x" | "y" | "z";
@@ -55,7 +59,6 @@ type PreparedWorldRegionMesh = {
 };
 
 type FacePlane = {
-  direction: Direction;
   directionIndex: number;
   plane: number;
   bucket: BucketName;
@@ -63,6 +66,7 @@ type FacePlane = {
   atlasWord: number;
   packedAoByte: number;
   flipDiagonal: 0 | 1;
+  light: number;
   cells: number[];
 };
 
@@ -250,35 +254,14 @@ function coordinate(axis: CoordIndex, x: number, y: number, z: number): number {
   return z;
 }
 
-function faceAxes(face: Face, bucket?: BucketName): { u: Axis; v: Axis } {
-  switch (face) {
-    case "east":
-    case "west":
-      if (bucket === "water") return { u: "y", v: "z" };
-      return { u: "z", v: "y" };
-    case "north":
-    case "south":
-      return { u: "x", v: "y" };
-    case "up":
-    case "down":
-      return { u: "x", v: "z" };
-  }
+function faceAxes(directionIndex: number, bucket: BucketName): { u: Axis; v: Axis } {
+  const { axis, u, v } = WORLD_QUAD_SIDES[directionIndex]!;
+  return bucket === "water" && axis === 0 ? { u: v, v: u } : { u, v };
 }
 
-function faceDimensions(face: Face, size: VoxelPoint, bucket?: BucketName): { width: number; height: number } {
-  const axes = faceAxes(face, bucket);
+function faceDimensions(directionIndex: number, size: VoxelPoint, bucket: BucketName): { width: number; height: number } {
+  const axes = faceAxes(directionIndex, bucket);
   return { width: size[axes.u], height: size[axes.v] };
-}
-
-function facePlaneSpec(face: Face): { axis: CoordIndex; offset: 0 | 1 } {
-  switch (face) {
-    case "east": return { axis: 0, offset: 1 };
-    case "west": return { axis: 0, offset: 0 };
-    case "north": return { axis: 2, offset: 0 };
-    case "south": return { axis: 2, offset: 1 };
-    case "up": return { axis: 1, offset: 1 };
-    case "down": return { axis: 1, offset: 0 };
-  }
 }
 
 function atlasWordFor(textureKey: string, bucket: BucketName): number | null {
@@ -297,9 +280,9 @@ function buildTypeMetadata(typeNames: readonly string[], allowed: ReadonlySet<st
       shaded: hasCornerShading(type),
       faces: DIRS.map((direction, directionIndex) => {
         const textureKey = getTextureKey(type, direction.face);
-        const axes = faceAxes(direction.face, bucket);
-        const dimensions = faceDimensions(direction.face, size, bucket);
-        const plane = facePlaneSpec(direction.face);
+        const axes = faceAxes(directionIndex, bucket);
+        const dimensions = faceDimensions(directionIndex, size, bucket);
+        const side = WORLD_QUAD_SIDES[directionIndex]!;
         const tintIndex = worldQuadTintIndex(type, direction.face);
         return {
           direction,
@@ -307,8 +290,8 @@ function buildTypeMetadata(typeNames: readonly string[], allowed: ReadonlySet<st
           bucket,
           atlasWord: atlasWordFor(textureKey, bucket),
           tintIndex,
-          planeAxis: plane.axis,
-          planeOffset: plane.offset,
+          planeAxis: side.axis,
+          planeOffset: side.positive ? 1 : 0,
           uAxis: axisIndex(axes.u),
           vAxis: axisIndex(axes.v),
           dimensionWidth: dimensions.width,
@@ -349,7 +332,7 @@ function appendFaceRect(
     packWorldQuadPosition(plane.plane, u, v),
     packWorldQuadSize(width, height, plane.directionIndex),
     plane.atlasWord,
-    (plane.tintIndex | (plane.packedAoByte << 2) | (plane.flipDiagonal << 10)) >>> 0,
+    (plane.tintIndex | (plane.packedAoByte << 2) | (plane.flipDiagonal << 10) | (plane.light << WORLD_QUAD_LIGHT_SHIFT)) >>> 0,
   );
 }
 
@@ -358,20 +341,21 @@ function faceKey(
   typeId: number,
   directionIndex: number,
   packedAoByte: number,
+  light: number,
 ): number | null {
   if (packedAoByte !== (packedAoByte & 3) * 85) return null;
-  return ((typeId * DIRS.length + directionIndex) * (WORLD_QUAD_FIELD_MAX + 1) + plane) * 256 + packedAoByte;
+  return (((typeId * DIRS.length + directionIndex) * (WORLD_QUAD_FIELD_MAX + 1) + plane) * 256 + packedAoByte) * 16 + light;
 }
 
-// the mask covers the largest plane and is left empty for the next one
-function appendMergedPlane(
-  buckets: WorldQuadBuckets,
-  plane: FacePlane,
-  size: VoxelPoint,
+// covers cells, listed row by row, with rectangles
+// the mask holds at least width x height cells and is left empty for the next one
+export function forEachMergedRect(
+  cells: ArrayLike<number> & Iterable<number>,
+  width: number,
+  height: number,
   mask: Uint8Array,
+  visit: (u: number, v: number, width: number, height: number) => void,
 ) {
-  const { width, height } = faceDimensions(plane.direction.face, size, plane.bucket);
-  const cells = Uint32Array.from(plane.cells).sort();
   for (const cell of cells) mask[cell] = 1;
 
   for (const cell of cells) {
@@ -394,7 +378,7 @@ function appendMergedPlane(
       mask.fill(0, cell + dy * width, cell + dy * width + rectWidth);
     }
 
-    appendFaceRect(buckets, plane, u, v, rectWidth, rectHeight);
+    visit(u, v, rectWidth, rectHeight);
   }
 }
 
@@ -432,10 +416,10 @@ function prepareWorldRegionMesh(
     materialOccluding[typeId] = isVoxelOccluder(allowedBlockIds[typeId]!) ? 1 : 0;
   }
 
-  const table = opts.facts
+  const table = opts.facts || opts.cells
     ? null
     : createWorldRegionBlockTable(opts.size, materialOccluding, blocks.count + (opts.halo?.count ?? 0), paletteTypeIds, haloPaletteTypeIds);
-  const visibleFaceMasks = opts.facts?.visibilityMasks ?? new Uint8Array(blocks.count);
+  const visibleFaceMasks = (opts.facts ?? opts.cells)?.visibilityMasks ?? new Uint8Array(blocks.count);
   let filteredBlockCount = 0;
   let minX = Infinity;
   let minY = Infinity;
@@ -495,7 +479,7 @@ function prepareWorldRegionMesh(
     allowed,
     materialOccluding,
     paletteTypeIds,
-    table,
+    table: opts.cells?.table ?? table,
     visibleFaceMasks,
     filteredBlockCount,
     anchor: frame.anchor,
@@ -552,16 +536,22 @@ export function buildWorldRegionGreedyMeshPayload(
             prepared.table!,
             prepared.materialOccluding,
           );
+      // glass shows how bright the room behind it is
+      const front = face.bucket === "transparent" ? 0 : 1;
+      const light = opts.cells?.table.light(
+        tableCoordinate(x) + direction.dx * front,
+        tableCoordinate(y) + direction.dy * front,
+        tableCoordinate(z) + direction.dz * front,
+      ) ?? 0;
       const flipDiagonal = worldQuadFlipDiagonal(face.tintIndex, packedAoByte);
       const plane = coordinate(face.planeAxis, x, y, z) + face.planeOffset;
       const u = coordinate(face.uAxis, x, y, z);
       const v = coordinate(face.vAxis, x, y, z);
-      const key = faceKey(plane, paletteTypeId, face.directionIndex, packedAoByte);
+      const key = faceKey(plane, paletteTypeId, face.directionIndex, packedAoByte, light);
       if (key === null) {
         appendFaceRect(
           buckets,
           {
-            direction,
             directionIndex: face.directionIndex,
             plane,
             bucket: face.bucket,
@@ -569,6 +559,7 @@ export function buildWorldRegionGreedyMeshPayload(
             atlasWord,
             packedAoByte,
             flipDiagonal,
+            light,
             cells: [],
           },
           u,
@@ -581,7 +572,6 @@ export function buildWorldRegionGreedyMeshPayload(
       let facePlaneEntry = planes.get(key);
       if (!facePlaneEntry) {
         facePlaneEntry = {
-          direction,
           directionIndex: face.directionIndex,
           plane,
           bucket: face.bucket,
@@ -589,6 +579,7 @@ export function buildWorldRegionGreedyMeshPayload(
           atlasWord,
           packedAoByte,
           flipDiagonal,
+          light,
           cells: [],
         };
         planes.set(key, facePlaneEntry);
@@ -602,7 +593,10 @@ export function buildWorldRegionGreedyMeshPayload(
   }
   const { x: sizeX, y: sizeY, z: sizeZ } = opts.size;
   const mask = new Uint8Array(Math.max(sizeX * sizeY, sizeX * sizeZ, sizeY * sizeZ));
-  for (const plane of planes.values()) appendMergedPlane(buckets, plane, opts.size, mask);
+  for (const plane of planes.values()) {
+    const { width, height } = faceDimensions(plane.directionIndex, opts.size, plane.bucket);
+    forEachMergedRect(Uint32Array.from(plane.cells).sort(), width, height, mask, (...rect) => appendFaceRect(buckets, plane, ...rect));
+  }
 
   const worldQuads: WorldQuadPayload = {
     anchor: prepared.anchor,

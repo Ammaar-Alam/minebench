@@ -17,10 +17,21 @@ export type WorldQuadBucket = {
 // needs new versions in meshArtifact.ts, worldMesh.ts and meshPayloadCache.ts
 export const WORLD_QUAD_WORDS = 4;
 export const WORLD_QUAD_FIELD_MAX = 1023;
+// the side number of a quad: east, west, north, south, up, down. water swaps u and v on the x sides
+export const WORLD_QUAD_SIDES = [
+  { positive: true, axis: 0, normal: "x", u: "z", v: "y" },
+  { positive: false, axis: 0, normal: "x", u: "z", v: "y" },
+  { positive: false, axis: 2, normal: "z", u: "x", v: "y" },
+  { positive: true, axis: 2, normal: "z", u: "x", v: "y" },
+  { positive: true, axis: 1, normal: "y", u: "x", v: "z" },
+  { positive: false, axis: 1, normal: "y", u: "x", v: "z" },
+] as const;
 export const WORLD_QUAD_TINT_WHITE: WorldQuadTintIndex = 0;
 export const WORLD_QUAD_TINT_LEAVES: WorldQuadTintIndex = 1;
 export const WORLD_QUAD_TINT_GRASS: WorldQuadTintIndex = 2;
 export const WORLD_QUAD_TINT_WATER: WorldQuadTintIndex = 3;
+// the level of lamp light sits above tint, corner shades and diagonal in the last word
+export const WORLD_QUAD_LIGHT_SHIFT = 11;
 export const WORLD_QUAD_AO_LEVELS = [0.58, 0.72, 0.86, 1] as const;
 const ATLAS_PIXEL_MAX = 0xffff;
 
@@ -159,6 +170,16 @@ function buildWorldQuadColors(): Float32Array {
 }
 
 export const WORLD_QUAD_COLORS = buildWorldQuadColors();
+
+export const WORLD_GLASS_OPACITY = 0.85;
+// average look of a room, for windows without one behind them
+// fitted to 24 views of a city, like the share of lamp light such a window gives off
+export const WORLD_ROOM_COLOR: Tint = [0.42, 0.39, 0.34];
+export const WORLD_ROOM_LAMP_SHARE: Tint = [0.62, 0.75, 0.97];
+export const WORLD_WATER_OPACITY = 0.6;
+export const WORLD_WATER_EMISSIVE = 0x0b214f;
+export const WORLD_WATER_EMISSIVE_INTENSITY = 0.18;
+export const WORLD_WATER_GLOW = hexToLinearRgb(WORLD_WATER_EMISSIVE).map((value) => value * WORLD_WATER_EMISSIVE_INTENSITY);
 
 function buildWorldQuadLuminance(): Uint16Array {
   const luminance = new Uint16Array(WORLD_QUAD_TINTS.length * WORLD_QUAD_AO_LEVELS.length);
