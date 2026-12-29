@@ -80,7 +80,7 @@ type LocalWorldStorage = {
   readPart(ref: VoxelWorldPartRef): Promise<Uint8Array>;
   finishWorld(record: LocalWorldMetaRecord): Promise<void>;
   cleanupWorld(ownership: LocalVoxelWorldOwnership): Promise<void>;
-  prune(keepWorldId: string): Promise<void>;
+  prune(keepWorldId: string, maxBytes?: number): Promise<void>;
 };
 
 type LocalVoxelWorldOptions = {
@@ -173,7 +173,7 @@ const indexedDbStorage: LocalWorldStorage = {
   async cleanupWorld(ownership) {
     await deleteLocalVoxelWorldParts(ownership.partKeys, ownership.worldId);
   },
-  async prune(keepWorldId) {
+  async prune(keepWorldId, maxBytes = MAX_LOCAL_WORLD_BYTES) {
     const db = await openDb();
     // imports and open worlds hold a lock named after their world
     const locks = typeof navigator === "undefined" ? undefined : await navigator.locks?.query();
@@ -194,7 +194,7 @@ const indexedDbStorage: LocalWorldStorage = {
 
     for (const world of worlds) {
       if (world.worldId === keepWorldId || inUse.has(world.worldId)) continue;
-      if (count <= MAX_LOCAL_WORLD_COUNT && totalBytes <= MAX_LOCAL_WORLD_BYTES) break;
+      if (count <= MAX_LOCAL_WORLD_COUNT && totalBytes <= maxBytes) break;
       for (const key of world.partKeys) partStore.delete(key);
       worldStore.delete(world.worldId);
       totalBytes -= Math.max(0, world.byteSize);
@@ -602,7 +602,13 @@ async function createLocalVoxelWorldWithStorage(
     // owned before the write so a canceled import still cleans it up
     partKeys.push(key);
     totalPartBytes += byteSize;
-    await storage.putPart({ key, worldId, bytes, byteSize, touchedAt: Date.now() });
+    const part = { key, worldId, bytes, byteSize, touchedAt: Date.now() };
+    await storage.putPart(part).catch(async (error: unknown) => {
+      if (!(error instanceof Error) || error.name !== "QuotaExceededError") throw error;
+      // closed worlds can be imported again
+      await storage.prune(worldId, 0);
+      await storage.putPart(part);
+    });
     throwIfAborted(opts.signal);
   };
 

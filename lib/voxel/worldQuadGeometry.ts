@@ -474,7 +474,7 @@ if (worldOpen ${seeThrough ? "==" : ">"} 0.0) discard;`)
       .replace("#include <opaque_fragment>", `vec3 worldRoomLight = vec3(${WORLD_ROOM_COLOR.join(", ")}) * (irradiance * RECIPROCAL_PI + vec3(${WORLD_ROOM_LAMP_SHARE.join(", ")}) * blockLight(worldLamp) * worldLampPower);
 float worldBehind = 1.0 - diffuseColor.a;
 float worldSolid = 1.0 - worldBehind * worldOpen;
-outgoingLight = (outgoingLight * diffuseColor.a + worldRoomLight * (worldBehind - worldBehind * worldOpen)) / worldSolid;
+outgoingLight = (outgoingLight * diffuseColor.a + worldRoomLight * (worldBehind - worldBehind * worldOpen)) / max(worldSolid, 0.001);
 diffuseColor.a = worldSolid;
 #include <opaque_fragment>`);
   };

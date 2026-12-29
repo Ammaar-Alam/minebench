@@ -42,6 +42,7 @@ async function main() {
   const transactions: TransactionLog[] = [];
   let beforeRead: ((store: StoreName) => void) | undefined;
   let failOwnerWrite = false;
+  let isFull = () => false;
   const ownerError = new Error("owner write failed");
   const database = {
     transaction(names: string | string[], mode: IDBTransactionMode) {
@@ -86,6 +87,7 @@ async function main() {
             assert.equal(mode, "readwrite");
             return request(() => {
               if (store === "worlds" && failOwnerWrite) throw ownerError;
+              if (store === "parts" && isFull()) throw new DOMException("Out of space", "QuotaExceededError");
               const key = store === "parts" ? value.key! : value.worldId;
               records[store].set(key, structuredClone(value));
               log.writes.push(`${store}:${key}`);
@@ -199,6 +201,15 @@ async function main() {
     assert.equal(writes[0], "delete:parts:closed.part.0", "parts of an import that never finished make room for the next one");
     assert.ok(records.parts.has("busy.part.0"), "parts of a running import stay");
     assert.notEqual((await createLocalVoxelWorld(file(1), { ...options, gridSize: 8192 })).worldId, first.worldId);
+
+    // closed imports make room when the disk is full, open ones stay
+    await navigator.locks.request(first.worldId, async () => {
+      isFull = () => records.worlds.size > 2;
+      const { worldId } = await createLocalVoxelWorld(file(3), options);
+      assert.deepEqual([...records.worlds.keys()].sort(), [fixture.worldId, first.worldId, worldId].sort());
+      isFull = () => true;
+      await assert.rejects(createLocalVoxelWorld(file(4), options), { name: "QuotaExceededError" });
+    });
     console.log("local world storage transaction checks passed");
   } finally {
     globalThis.indexedDB = previousIndexedDb;

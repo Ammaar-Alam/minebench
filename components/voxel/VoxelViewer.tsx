@@ -1064,8 +1064,9 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
           camera.far = previousFar;
           camera.updateProjectionMatrix();
           if (exportRenderer === renderer) {
+            // resizing clears the canvas, waiting for the next frame would show it empty
             renderer.setDrawingBufferSize(previousSize.x, previousSize.y, previousPixelRatio);
-            requestRenderRef.current?.();
+            renderer.render(scene, camera);
           }
         }
       },
