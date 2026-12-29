@@ -138,7 +138,9 @@ function ExplorerScene({
       const width = mount.clientWidth;
       const height = mount.clientHeight;
       if (width <= 0 || height <= 0) return;
-      const pixelRatio = displayRatio() * sharpness;
+      const ratio = displayRatio();
+      // the window can move to a display with fewer pixels
+      const pixelRatio = Math.max(ratio * sharpness, Math.min(ratio, 1));
       renderer.setPixelRatio(pixelRatio);
       renderer.setSize(width, height, true);
       camera.aspect = width / height;

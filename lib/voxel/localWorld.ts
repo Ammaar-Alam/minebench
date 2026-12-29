@@ -596,19 +596,19 @@ async function createLocalVoxelWorldWithStorage(
   const worldId = opts.worldId?.trim() || makeWorldId();
   const partKeys: string[] = [];
   let totalPartBytes = 0;
+  const save = (write: () => Promise<void>) => write().catch(async (error: unknown) => {
+    if (!(error instanceof Error) || error.name !== "QuotaExceededError") throw error;
+    // closed worlds can be imported again
+    await storage.prune(worldId, 0);
+    await write();
+  });
   const putBytes: PutBytes = async (key, bytes) => {
     throwIfAborted(opts.signal);
     const byteSize = bytes instanceof Blob ? bytes.size : bytes.byteLength;
     // owned before the write so a canceled import still cleans it up
     partKeys.push(key);
     totalPartBytes += byteSize;
-    const part = { key, worldId, bytes, byteSize, touchedAt: Date.now() };
-    await storage.putPart(part).catch(async (error: unknown) => {
-      if (!(error instanceof Error) || error.name !== "QuotaExceededError") throw error;
-      // closed worlds can be imported again
-      await storage.prune(worldId, 0);
-      await storage.putPart(part);
-    });
+    await save(() => storage.putPart({ key, worldId, bytes, byteSize, touchedAt: Date.now() }));
     throwIfAborted(opts.signal);
   };
 
@@ -683,7 +683,7 @@ async function createLocalVoxelWorldWithStorage(
     const parsedManifest = parseVoxelWorldManifest(manifest, { allowLocalBlobRefs: true });
     if (!parsedManifest.ok) throw new Error(parsedManifest.error);
 
-    await storage.finishWorld({
+    await save(() => storage.finishWorld({
       worldId,
       partKeys,
       byteSize: totalPartBytes,
@@ -691,7 +691,7 @@ async function createLocalVoxelWorldWithStorage(
       ...(opts.sourceKey ? {
         saved: { sourceKey: opts.sourceKey, manifest: parsedManifest.value, warnings },
       } : {}),
-    });
+    }));
     await storage.prune(worldId);
     throwIfAborted(opts.signal);
 

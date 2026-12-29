@@ -42,7 +42,7 @@ async function main() {
   const transactions: TransactionLog[] = [];
   let beforeRead: ((store: StoreName) => void) | undefined;
   let failOwnerWrite = false;
-  let isFull = () => false;
+  let isFull = (_store: StoreName) => false;
   const ownerError = new Error("owner write failed");
   const database = {
     transaction(names: string | string[], mode: IDBTransactionMode) {
@@ -87,7 +87,7 @@ async function main() {
             assert.equal(mode, "readwrite");
             return request(() => {
               if (store === "worlds" && failOwnerWrite) throw ownerError;
-              if (store === "parts" && isFull()) throw new DOMException("Out of space", "QuotaExceededError");
+              if (isFull(store)) throw new DOMException("Out of space", "QuotaExceededError");
               const key = store === "parts" ? value.key! : value.worldId;
               records[store].set(key, structuredClone(value));
               log.writes.push(`${store}:${key}`);
@@ -204,11 +204,13 @@ async function main() {
 
     // closed imports make room when the disk is full, open ones stay
     await navigator.locks.request(first.worldId, async () => {
-      isFull = () => records.worlds.size > 2;
-      const { worldId } = await createLocalVoxelWorld(file(3), options);
-      assert.deepEqual([...records.worlds.keys()].sort(), [fixture.worldId, first.worldId, worldId].sort());
+      for (const [index, full] of (["parts", "worlds"] as const).entries()) {
+        isFull = (store) => store === full && records.worlds.size > 2;
+        const { worldId } = await createLocalVoxelWorld(file(3 + index), options);
+        assert.deepEqual([...records.worlds.keys()].sort(), [fixture.worldId, first.worldId, worldId].sort());
+      }
       isFull = () => true;
-      await assert.rejects(createLocalVoxelWorld(file(4), options), { name: "QuotaExceededError" });
+      await assert.rejects(createLocalVoxelWorld(file(5), options), { name: "QuotaExceededError" });
     });
     console.log("local world storage transaction checks passed");
   } finally {
