@@ -209,7 +209,6 @@ export function buildWorldColumn(
   const batches: ColumnBatch[] = [];
   for (let batchRow = 0; batchRow < leafRows; batchRow += LEAVES) {
     let batch: { bounds: ColumnBounds; blockCount: number } | null = null;
-    const first = regions.length;
     for (let leaf = batchRow * LEAVES * LEAVES; leaf < Math.min(leafRows, batchRow + LEAVES) * LEAVES * LEAVES; leaf += 1) {
       const x = left + (leaf % LEAVES) * LEAF;
       const z = front + (Math.floor(leaf / LEAVES) % LEAVES) * LEAF;
@@ -234,10 +233,7 @@ export function buildWorldColumn(
       batch.bounds.y1 = Math.min(batch.bounds.y1, area.y1); batch.bounds.y2 = Math.max(batch.bounds.y2, area.y2);
       batch.bounds.z1 = Math.min(batch.bounds.z1, area.z1); batch.bounds.z2 = Math.max(batch.bounds.z2, area.z2);
     }
-    if (!batch?.blockCount) {
-      regions.length = first;
-      continue;
-    }
+    if (!batch?.blockCount) continue;
     const bounds = toWorldBounds(batch.bounds);
     const base = ((batch.bounds.y1 - minY) * PADDED + batch.bounds.z1 - front + PAD - 1) * PADDED + batch.bounds.x1 - left + PAD - 1;
     batches.push({ bounds, blockCount: batch.blockCount, payload: meshCells(grid, base, bounds.size, paletteIds, true)! });

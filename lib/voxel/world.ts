@@ -49,7 +49,7 @@ const regionPageRefSchema = z.object({
   index: countSchema.max(VOXEL_WORLD_REGION_PAGE_REF_LIMIT - 1),
   bounds: boundsSchema,
   regionCount: positiveCountSchema.max(VOXEL_WORLD_REGION_PAGE_LIMIT),
-  blockCount: positiveCountSchema,
+  blockCount: countSchema,
   data: partRefSchema,
   delivery: z.object({ byteSize: positiveCountSchema, sha256: sha256Schema }).strict().optional(),
 }).strict();
@@ -85,7 +85,7 @@ const regionPageSchema = z.object({
   index: countSchema.max(VOXEL_WORLD_REGION_PAGE_REF_LIMIT - 1),
   bounds: boundsSchema,
   regionCount: positiveCountSchema.max(VOXEL_WORLD_REGION_PAGE_LIMIT),
-  blockCount: positiveCountSchema,
+  blockCount: countSchema,
   regions: z.array(regionSchema).max(VOXEL_WORLD_REGION_PAGE_LIMIT, "regions has too many entries"),
 }).strict();
 

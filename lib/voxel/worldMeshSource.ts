@@ -45,7 +45,8 @@ export function createWorldMeshBatches(allRegions: readonly VoxelWorldRegion[], 
     const owned = new Set(batch.regions.map((region) => region.key));
     batch.neighbors = allRegions.filter((region) => !owned.has(region.key) && intersects(batch.bounds, region, 1));
   }
-  return Array.from(batches.values());
+  // sections of enclosed air have nothing to draw
+  return Array.from(batches.values()).filter((batch) => batch.regions.some((region) => region.blockCount > 0));
 }
 
 export function packWorldMeshBatch(
