@@ -3,18 +3,35 @@ import {
   attachLocalVoxelWorldResolver,
   createLocalVoxelWorld,
   createLocalVoxelWorldForTest,
+  deleteLocalVoxelWorldParts,
   readLocalVoxelWorldPart,
 } from "../../../lib/voxel/localWorld";
 
-type RecordValue = { worldId: string; touchedAt: number; byteSize: number; key?: string; bytes?: Uint8Array; partKeys?: string[] };
+type RecordValue = { worldId: string; touchedAt: number; byteSize: number; key?: string; bytes?: Uint8Array | Blob; partKeys?: string[] };
 type StoreName = "parts" | "worlds";
+
+// older Node versions have no lock manager
+const held: string[] = [];
+const locks = {
+  async request(name: string, ...rest: unknown[]) {
+    held.push(name);
+    try {
+      return await (rest.at(-1) as () => unknown)();
+    } finally {
+      held.splice(held.indexOf(name), 1);
+    }
+  },
+  query: async () => ({ held: held.map((name) => ({ name })), pending: [] }),
+};
+Object.defineProperty(globalThis, "navigator", { value: { locks }, configurable: true });
+
 type TransactionLog = { stores: string[]; mode: IDBTransactionMode; reads: string[]; writes: string[] };
 
 async function main() {
   const source = new Blob(['{"version":"1.0","blocks":[{"x":0,"y":0,"z":0,"type":"stone"},{"x":1,"y":0,"z":0,"type":"glass"}]}']);
   const fixture = await createLocalVoxelWorldForTest(source, { gridSize: 2048, palette: "simple", worldId: "world-a" });
   const records: Record<StoreName, Map<string, RecordValue>> = { parts: new Map(), worlds: new Map() };
-  for (const [key, bytes] of fixture.parts) records.parts.set(key, { key, bytes, worldId: fixture.worldId, byteSize: bytes.byteLength, touchedAt: 1 });
+  for (const [key, bytes] of fixture.parts) records.parts.set(key, { key, bytes, worldId: fixture.worldId, byteSize: 1, touchedAt: 1 });
   records.worlds.set(fixture.worldId, { worldId: fixture.worldId, partKeys: fixture.partKeys, byteSize: 1000, touchedAt: 1 });
   for (const [index, suffix] of ["b", "c", "d", "e", "f", "g"].entries()) {
     const worldId = `world-${suffix}`;
@@ -25,6 +42,7 @@ async function main() {
   const transactions: TransactionLog[] = [];
   let beforeRead: ((store: StoreName) => void) | undefined;
   let failOwnerWrite = false;
+  let isFull = (_store: StoreName) => false;
   const ownerError = new Error("owner write failed");
   const database = {
     transaction(names: string | string[], mode: IDBTransactionMode) {
@@ -42,6 +60,8 @@ async function main() {
             req.onsuccess?.call(req, {} as Event);
           } catch (error) {
             finished = true;
+            // the failed request reports first, the transaction knows why once it aborts
+            tx.onerror?.call(tx, {} as Event);
             Object.assign(tx, { error });
             tx.onabort?.call(tx, {} as Event);
           } finally {
@@ -64,10 +84,12 @@ async function main() {
             return request(() => { beforeRead?.(store); return structuredClone(records[store].get(key)); });
           },
           getAll() { log.reads.push(`${store}:all`); return request(() => structuredClone([...records[store].values()])); },
+          getAllKeys() { return request(() => [...records[store].keys()]); },
           put(value: RecordValue) {
             assert.equal(mode, "readwrite");
             return request(() => {
               if (store === "worlds" && failOwnerWrite) throw ownerError;
+              if (isFull(store)) throw new DOMException("Out of space", "QuotaExceededError");
               const key = store === "parts" ? value.key! : value.worldId;
               records[store].set(key, structuredClone(value));
               log.writes.push(`${store}:${key}`);
@@ -150,6 +172,48 @@ async function main() {
     assert.ok(records.worlds.has("world-a"), "the recently opened world must survive oldest-first eviction");
     assert.ok(!records.worlds.has("world-b") && !records.worlds.has("world-c"));
     assert.ok(!records.parts.has("world-b") && !records.parts.has("world-c"));
+
+    // the oldest world stays while a page still reads from it
+    const open = new AbortController();
+    await resolvePart(key, open.signal);
+    for (const world of records.worlds.values()) if (world.worldId !== fixture.worldId) world.touchedAt = 70;
+    now = 80;
+    await createLocalVoxelWorld(source, { gridSize: 2048, palette: "simple", worldId: "world-i" });
+    assert.ok(records.worlds.has(fixture.worldId) && records.parts.has(key));
+
+    // a file imported before opens from storage, a changed one is imported again
+    const text = `{"version":"1.0","boxes":[{"x1":0,"y1":0,"z1":0,"x2":3,"y2":3,"z2":3,"type":"stone"}],"lines":[],"blocks":[]}`;
+    const bytes = new TextEncoder().encode(text.padEnd(32 * 1024 * 1024));
+    const file = (lastModified: number) => new File([bytes], "city.json", { lastModified });
+    const options = { gridSize: 2048, palette: "simple" as const };
+    const first = await createLocalVoxelWorld(file(1), options);
+    await deleteLocalVoxelWorldParts(first.partKeys, first.worldId);
+    const again = await createLocalVoxelWorld(file(1), options);
+    assert.deepEqual(again, first, "closing a saved import must keep it");
+    assert.ok(again.partKeys.every((part) => records.parts.has(part)));
+    const mesh = first.build.world!.manifest.mesh!.batches[0]!.data;
+    assert.ok(records.parts.get(first.partKeys[0]!)!.bytes instanceof Blob);
+    assert.deepEqual([...(await readLocalVoxelWorldPart(mesh.key)).subarray(0, 2)], [0x1f, 0x8b], "a part is read from the middle of its stored column");
+    for (const key of ["closed.part.0", "busy.part.0"]) records.parts.set(key, { key, worldId: key.split(".")[0]!, bytes: new Uint8Array(1), byteSize: 1, touchedAt: 1 });
+    const importStart = transactions.length;
+    await navigator.locks.request("busy", async () => {
+      assert.notEqual((await createLocalVoxelWorld(file(2), options)).worldId, first.worldId);
+    });
+    const writes = transactions.slice(importStart).flatMap((tx) => tx.writes).filter((write) => write.includes("parts:"));
+    assert.equal(writes[0], "delete:parts:closed.part.0", "parts of an import that never finished make room for the next one");
+    assert.ok(records.parts.has("busy.part.0"), "parts of a running import stay");
+    assert.notEqual((await createLocalVoxelWorld(file(1), { ...options, gridSize: 8192 })).worldId, first.worldId);
+
+    // closed imports make room when the disk is full, open ones stay
+    await navigator.locks.request(first.worldId, async () => {
+      for (const [index, full] of (["parts", "worlds"] as const).entries()) {
+        isFull = (store) => store === full && records.worlds.size > 2;
+        const { worldId } = await createLocalVoxelWorld(file(3 + index), options);
+        assert.deepEqual([...records.worlds.keys()].sort(), [fixture.worldId, first.worldId, worldId].sort());
+      }
+      isFull = () => true;
+      await assert.rejects(createLocalVoxelWorld(file(5), options), { name: "QuotaExceededError" });
+    });
     console.log("local world storage transaction checks passed");
   } finally {
     globalThis.indexedDB = previousIndexedDb;

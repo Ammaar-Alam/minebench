@@ -50,7 +50,7 @@ export function makeBucket(
   };
 }
 
-function grow<T extends Float32Array | Int8Array | Uint16Array | Uint8Array | Uint32Array>(
+export function grow<T extends Float32Array | Int8Array | Int32Array | Uint16Array | Uint8Array | Uint32Array>(
   current: T,
   needed: number,
   used: number,

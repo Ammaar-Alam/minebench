@@ -1,5 +1,4 @@
 import { isLiquidBlock, WATER_BLOCK_ID } from "@/lib/blocks/registry";
-import { decodeBinaryVoxelBuild } from "@/lib/voxel/binaryBuild";
 import { yieldToMainThread } from "@/lib/yieldToMainThread";
 import {
   forEachConcurrent,
@@ -19,6 +18,8 @@ import {
   voxelBuildBlockCount,
   type RenderableVoxelBuild,
 } from "@/lib/voxel/packedBlocks";
+import { VOXEL_WORLD_MAX_GRID_SIZE } from "@/lib/voxel/worldLayout";
+import { decodeWorldRegionPart } from "@/lib/voxel/worldRegionParts";
 
 export const EXPLORER_PLAYER_WIDTH = 0.6;
 export const EXPLORER_PLAYER_HEIGHT = 1.8;
@@ -27,9 +28,9 @@ const MIN_NOCLIP_SPEED_MULTIPLIER = 1;
 const MAX_NOCLIP_SPEED_MULTIPLIER = 10;
 
 const PLAYER_HALF_WIDTH = EXPLORER_PLAYER_WIDTH / 2;
-const MAX_COLLISION_AXIS = 8192;
-// Local cells live in 8^3 chunk bitsets. At 8192 per axis the chunk key still
-// stays below 2^30, while empty space between distant blocks costs nothing.
+const MAX_COLLISION_AXIS = VOXEL_WORLD_MAX_GRID_SIZE;
+// cells live in 8^3 chunk bitsets, so empty space between distant blocks costs nothing
+// chunk keys stay below 2^53 at 32768 per axis
 const COLLISION_CHUNK_BITS = 3;
 const COLLISION_CHUNK_SIZE = 1 << COLLISION_CHUNK_BITS;
 const COLLISION_CHUNK_MASK = COLLISION_CHUNK_SIZE - 1;
@@ -249,10 +250,7 @@ function mixedIntersects(
 }
 
 function buildLoadedMixedCollisionRegion(region: VoxelWorldMixedRegion, bytes: Uint8Array): LoadedMixedCollisionRegion {
-  const packed = decodeBinaryVoxelBuild(bytes);
-  if (packed.count !== region.blockCount) {
-    throw new Error(`Voxel world region ${region.key} block count mismatch`);
-  }
+  const packed = decodeWorldRegionPart(region, bytes);
 
   const cellCount = region.size.x * region.size.y * region.size.z;
   const solids = new Uint8Array(Math.ceil(cellCount / 8));

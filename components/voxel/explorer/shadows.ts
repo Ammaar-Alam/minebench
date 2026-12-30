@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 const shadowFragment = THREE.ShaderChunk.shadowmap_pars_fragment
+  .replace("varying vec4 vDirectionalShadowCoord", "vec4 vDirectionalShadowCoord")
   .replace("float getShadow( sampler2DShadow", `
 #if NUM_DIR_LIGHT_SHADOWS > 0
 uniform mat4 directionalShadowMatrix[NUM_DIR_LIGHT_SHADOWS];
@@ -27,7 +28,19 @@ float sampleExplorerShadow(sampler2DShadow shadowMap, vec2 shadowMapSize, vec3 s
 }
 
 float getShadow( sampler2DShadow`)
-  .replace("shadowCoord.z += shadowBias;", `shadowCoord.z += shadowBias;
+  .replace("shadowCoord.z += shadowBias;", `
+  #if NUM_DIR_LIGHT_SHADOWS > 0 && !defined(FLAT_SHADED) && !defined(DOUBLE_SIDED)
+    // the light never reaches a face turned away from it
+    if (dot(vNormal, directionalLights[0].direction) <= 0.0) return 1.0;
+  #endif
+  #ifdef USE_REVERSED_DEPTH_BUFFER
+    shadowCoord.z -= shadowBias;
+  #else
+    shadowCoord.z += shadowBias;
+  #endif
+  // the map can end inside the view
+  vec2 explorerShadowEdge = abs(shadowCoord.xy - 0.5) * 2.0;
+  shadowIntensity *= 1.0 - smoothstep(0.92, 1.0, max(explorerShadowEdge.x, explorerShadowEdge.y));
   vec2 explorerDepthGradient = vec2(0.0);
   #if NUM_DIR_LIGHT_SHADOWS > 0
     #ifdef FLAT_SHADED
@@ -43,12 +56,25 @@ float getShadow( sampler2DShadow`)
     "sampleExplorerShadow(shadowMap, shadowMapSize, shadowCoord.xyz, $1, explorerDepthGradient)",
   );
 
+// found per pixel, large worlds have more corners than pixels
+const shadowCoordFragment = `
+#if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+  vec3 explorerShadowPosition = cameraPosition - vViewPosition * mat3(viewMatrix);
+  #ifndef FLAT_SHADED
+    explorerShadowPosition += inverseTransformDirection(vNormal, viewMatrix) * directionalLightShadows[0].shadowNormalBias;
+  #endif
+  vDirectionalShadowCoord[0] = directionalShadowMatrix[0] * vec4(explorerShadowPosition, 1.0);
+#endif
+#include <lights_fragment_begin>`;
+
 export function enableExplorerShadows(material: THREE.Material): void {
   const onBeforeCompile = material.onBeforeCompile;
   const programCacheKey = material.customProgramCacheKey();
   material.onBeforeCompile = (shader, renderer) => {
     onBeforeCompile.call(material, shader, renderer);
-    shader.fragmentShader = shader.fragmentShader.replace("#include <shadowmap_pars_fragment>", shadowFragment);
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <shadowmap_pars_fragment>", shadowFragment)
+      .replace("#include <lights_fragment_begin>", shadowCoordFragment);
   };
   material.customProgramCacheKey = () => `${programCacheKey}-explorer-shadow-plane-v1`;
   material.needsUpdate = true;

@@ -11,7 +11,7 @@ import {
   useVoxelExplorerActive,
 } from "@/components/voxel/VoxelExplorerLauncher";
 import type { VoxelExplorerBuild } from "@/components/voxel/explorer/builds";
-import type { GridSize } from "@/lib/ai/limits";
+import type { LocalGridSize } from "@/lib/ai/limits";
 import { formatBuildSetup } from "@/lib/arena/buildSetup";
 import { formatBuildDuration, formatBuildJsonSize } from "@/lib/buildMetrics";
 import type { VoxelViewerBuildMetrics } from "@/lib/voxel/mesh";
@@ -68,7 +68,7 @@ export function VoxelViewerCard({
   meshCacheKey?: string | null;
   getPremeshedPayloadPromise?: () => Promise<VoxelMeshPayload> | null;
   onPremeshedPayloadConsumed?: (promise: Promise<VoxelMeshPayload>) => void;
-  gridSize?: GridSize;
+  gridSize?: LocalGridSize;
   autoRotate?: boolean;
   animateIn?: boolean;
   onBuildReadyChange?: (ready: boolean) => void;

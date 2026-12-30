@@ -3,7 +3,6 @@ import { getAtlasUv, hasAtlasKey } from "@/lib/blocks/atlas";
 import type { BlockDefinition } from "@/lib/blocks/palettes";
 import { WATER_BLOCK_ID } from "@/lib/blocks/registry";
 import { getTextureKey, type Face } from "@/lib/blocks/textures";
-import { decodeBinaryVoxelBuild, readBinaryVoxelBuildHeader } from "@/lib/voxel/binaryBuild";
 import { ATLAS_SAMPLE_GLSL } from "@/lib/voxel/atlasSampling";
 import {
   configureAtlasTexture,
@@ -18,6 +17,9 @@ import type { PackedVoxelBlocks, RenderableVoxelBuild } from "@/lib/voxel/packed
 import { isVoxelOccluder } from "@/lib/voxel/renderVisibility";
 import type { VoxelPoint } from "@/lib/voxel/types";
 import { createWorldMeshBatches, packWorldMeshBatch } from "@/lib/voxel/worldMeshSource";
+import { decodeWorldRegionPart } from "@/lib/voxel/worldRegionParts";
+import { createWorldColumnPool } from "@/lib/voxel/worldColumnPool";
+import { createWorldInteriors } from "@/lib/voxel/worldInteriors";
 import { decodeWorldMeshPayload, isWorldMeshVersionSupported } from "@/lib/voxel/worldMesh";
 import {
   WORLD_QUAD_TINTS,
@@ -25,6 +27,9 @@ import {
   worldQuadTintIndex,
   type WorldQuadBucketName,
 } from "@/lib/voxel/worldQuadData";
+import { createWorldFarMesh } from "@/lib/voxel/worldFarMesh";
+import { createWorldSections, type WorldSections } from "@/lib/voxel/worldSections";
+import { worldBatchCorner } from "@/lib/voxel/worldLayout";
 import {
   forEachConcurrent,
   parseVoxelWorldManifest,
@@ -44,20 +49,34 @@ export type VoxelWorldSceneStats = {
   meshBatches: number;
 };
 
+type WorldView = {
+  camera: THREE.PerspectiveCamera;
+  // nothing beyond this is drawn
+  distance: number;
+  // height of the whole picture
+  pixelHeight: number;
+};
+
 export type VoxelWorldScene = VoxelGroup & {
   getResidentStats: () => VoxelWorldSceneStats;
+  // picks what the next frame draws, true when meshes were added or removed
+  update: (view: WorldView) => boolean;
+  isSettled: () => boolean;
 };
 
 export type VoxelWorldSceneOptions = {
   signal?: AbortSignal;
   onProgress?: (progress: { processedBlocks: number; totalBlocks: number; stageLabel?: string } | null) => void;
+  // uploads meshes before they come into view
+  renderer?: THREE.WebGLRenderer;
 };
 
 type WorldCenter = { x: number; y: number; z: number };
 type UniformMaterialKind = WorldQuadBucketName;
 type UniformFaceIndex = Map<string, VoxelWorldUniformRegion[]>;
 const PART_LOAD_CONCURRENCY = 2;
-const MESH_LOAD_CONCURRENCY = 4;
+// how long windows and levels of detail take to change
+const FADE_MS = 450;
 
 function worldCenterFromBounds(bounds: VoxelWorldBounds): WorldCenter {
   return {
@@ -72,21 +91,15 @@ function emptyBounds(): { box: THREE.Box3; center: THREE.Vector3; radius: number
   return { box: new THREE.Box3(origin.clone(), origin.clone()), center: origin, radius: 0.001 };
 }
 
+function boundsBox(bounds: VoxelWorldBounds, center: WorldCenter): THREE.Box3 {
+  const min = new THREE.Vector3(bounds.origin.x - center.x, bounds.origin.y - center.y, bounds.origin.z - center.z);
+  return new THREE.Box3(min, min.clone().add(new THREE.Vector3(bounds.size.x, bounds.size.y, bounds.size.z)));
+}
+
 function boundsForWorld(bounds: VoxelWorldBounds | null): { box: THREE.Box3; center: THREE.Vector3; radius: number } {
   if (!bounds) return emptyBounds();
   const center = worldCenterFromBounds(bounds);
-  const box = new THREE.Box3(
-    new THREE.Vector3(
-      bounds.origin.x - center.x,
-      bounds.origin.y - center.y,
-      bounds.origin.z - center.z,
-    ),
-    new THREE.Vector3(
-      bounds.origin.x + bounds.size.x - center.x,
-      bounds.origin.y + bounds.size.y - center.y,
-      bounds.origin.z + bounds.size.z - center.z,
-    ),
-  );
+  const box = boundsBox(bounds, center);
   const sphere = new THREE.Sphere();
   box.getBoundingSphere(sphere);
   return {
@@ -329,6 +342,14 @@ function parseJsonBytes(bytes: Uint8Array, label: string): unknown {
   }
 }
 
+// a whole city of texels is too much to keep twice
+function releaseTexels(group: THREE.Object3D) {
+  group.traverse((child) => {
+    const texels = child instanceof THREE.Mesh && child.geometry.userData.worldSurfaceTexture as THREE.DataTexture | undefined;
+    if (texels) texels.onUpdate = () => { texels.image.data = null as never; };
+  });
+}
+
 function packedAnchor(packed: PackedVoxelBlocks): WorldCenter {
   if (packed.count <= 0) return { x: 0, y: 0, z: 0 };
   let minX = Infinity;
@@ -368,10 +389,17 @@ export async function createVoxelWorldScene(
   const controller = new AbortController();
   const signal = controller.signal;
   let disposed = false;
+  let pool: ReturnType<typeof createWorldColumnPool> | null = null;
+  let interiors: ReturnType<typeof createWorldInteriors> | null = null;
+  let sections: WorldSections | null = null;
+  const farMesh = createWorldFarMesh(center);
   const dispose = () => {
     if (disposed) return;
     disposed = true;
     controller.abort();
+    pool?.dispose();
+    sections?.dispose();
+    interiors?.dispose();
     opts.signal?.removeEventListener("abort", dispose);
     disposeObject(group);
     group.clear();
@@ -420,20 +448,22 @@ export async function createVoxelWorldScene(
 
     const preparedMesh = manifest.mesh && await isWorldMeshVersionSupported(manifest.mesh.version) ? manifest.mesh : undefined;
     const batches = createWorldMeshBatches(regions, !preparedMesh);
-    const addBatch = (rendered: VoxelGroup, origin: VoxelPoint, anchor: WorldCenter, blockCount: number) => {
-      if (signal.aborted) {
-        rendered.dispose();
-        signal.throwIfAborted();
-      }
+    if (preparedMesh && delivery.resolvePart && regions.some((region) => region.kind === "mixed" && region.format === "boxes")) {
+      pool = createWorldColumnPool(2, manifest.palette);
+      interiors = createWorldInteriors({
+        regions, center, atlasTexture, pool,
+        readPart: (region) => readVoxelWorldPartBytes(delivery, region.data, signal),
+      });
+      group.add(interiors.group);
+    }
+    const placeBatch = (rendered: VoxelGroup, origin: VoxelPoint, anchor: WorldCenter) => {
       rendered.group.name = "VoxelWorldMeshBatch";
       rendered.group.position.set(
         origin.x + anchor.x - center.x,
         origin.y + anchor.y - center.y,
         origin.z + anchor.z - center.z,
       );
-      group.add(rendered.group);
-      processedBlocks += blockCount;
-      progress();
+      return rendered;
     };
     if (preparedMesh) {
       if (preparedMesh.batches.length !== batches.length || preparedMesh.batches.some((ref, index) => {
@@ -441,16 +471,36 @@ export async function createVoxelWorldScene(
         return ref.blockCount !== batch.regions.reduce((sum, region) => sum + region.blockCount, 0) ||
           (["x", "y", "z"] as const).some((axis) => ref.bounds.origin[axis] !== batch.bounds.origin[axis] || ref.bounds.size[axis] !== batch.bounds.size[axis]);
       })) throw new Error("World mesh batches do not match source regions");
-      await forEachConcurrent(preparedMesh.batches, MESH_LOAD_CONCURRENCY, async (ref) => {
-        const bytes = await readVoxelWorldPartBytes(delivery, ref.data, signal);
-        signal.throwIfAborted();
-        const payload = decodeWorldMeshPayload(bytes);
-        const anchor = payload.worldQuads!.anchor;
-        if (payload.filteredBlockCount > ref.blockCount || (["x", "y", "z"] as const).some((axis, index) =>
-          payload.bounds.min[index] + anchor[index] < 0 || payload.bounds.max[index] + anchor[index] > ref.bounds.size[axis],
-        )) throw new Error("World mesh payload is outside its source batch");
-        addBatch(createVoxelGroupFromMeshPayload(payload, atlasTexture), ref.bounds.origin,
-          { x: anchor[0], y: anchor[1], z: anchor[2] }, ref.blockCount);
+      group.add(farMesh.group);
+      sections = createWorldSections(preparedMesh.batches.map(({ bounds: area, blockCount, data, detail = [] }) => ({
+        box: boundsBox(area, center),
+        scales: [1, ...detail.map((level) => level.scale)],
+        async load(scale) {
+          const bytes = await readVoxelWorldPartBytes(delivery, detail.find((level) => level.scale === scale)?.data ?? data, signal);
+          signal.throwIfAborted();
+          const payload = pool ? await pool.run("mesh", { bytes }) : decodeWorldMeshPayload(bytes);
+          signal.throwIfAborted();
+          const anchor = payload.worldQuads!.anchor;
+          // simplified meshes count larger cells from the corner of their section
+          const origin = scale === 1 ? area.origin : worldBatchCorner(area.origin);
+          if (payload.filteredBlockCount > blockCount || (["x", "y", "z"] as const).some((axis, index) =>
+            origin[axis] + (payload.bounds.min[index] + anchor[index] + 1) * scale <= area.origin[axis] ||
+            origin[axis] + (payload.bounds.max[index] + anchor[index] - 1) * scale >= area.origin[axis] + area.size[axis],
+          )) throw new Error("World mesh payload is outside its source batch");
+          return () => {
+            if (scale > 1) return farMesh.add(payload, origin, scale, boundsBox(area, center));
+            const rendered = createVoxelGroupFromMeshPayload(payload, atlasTexture);
+            if (interiors) {
+              interiors.prepareBatch(rendered.group, area, anchor);
+              releaseTexels(rendered.group);
+            }
+            return placeBatch(rendered, origin, { x: anchor[0], y: anchor[1], z: anchor[2] });
+          };
+        },
+      })), group, opts.renderer);
+      await sections.loadBase((index) => {
+        processedBlocks += preparedMesh.batches[index]!.blockCount;
+        progress();
       });
     } else for (const batch of batches) {
       signal.throwIfAborted();
@@ -459,10 +509,7 @@ export async function createVoxelWorldScene(
       await forEachConcurrent(sourceRegions, PART_LOAD_CONCURRENCY, async (region) => {
         const bytes = await readVoxelWorldPartBytes(delivery, region.data, signal);
         signal.throwIfAborted();
-        if (readBinaryVoxelBuildHeader(bytes).blockCount !== region.blockCount) {
-          throw new Error(`Voxel world region ${region.key} block count mismatch`);
-        }
-        parts.set(region.key, decodeBinaryVoxelBuild(bytes));
+        parts.set(region.key, decodeWorldRegionPart(region, bytes));
       });
       signal.throwIfAborted();
       const { packed, halo } = packWorldMeshBatch(batch, parts);
@@ -472,12 +519,36 @@ export async function createVoxelWorldScene(
         signal,
         worldRegion: { size: batch.bounds.size, halo },
       });
-      addBatch(rendered, batch.bounds.origin, anchor, packed.count);
+      if (signal.aborted) {
+        rendered.dispose();
+        signal.throwIfAborted();
+      }
+      group.add(placeBatch(rendered, batch.bounds.origin, anchor).group);
+      processedBlocks += packed.count;
+      progress();
     }
     signal.throwIfAborted();
     opts.onProgress?.(null);
     signal.throwIfAborted();
+    const position = new THREE.Vector3();
+    let updated = performance.now();
     return {
+      update({ camera, distance, pixelHeight }) {
+        if (disposed) return false;
+        group.updateWorldMatrix(true, false);
+        camera.updateMatrixWorld();
+        group.worldToLocal(position.setFromMatrixPosition(camera.matrixWorld));
+        const now = performance.now();
+        // a slow frame must not turn a fade into a jump
+        const step = Math.min(now - updated, 50) / FADE_MS;
+        updated = now;
+        const blockPixels = pixelHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+        const sectionsChanged = sections?.update({ position, distance, blockPixels, step }) ?? false;
+        const changed = (interiors?.update(position, step) ?? false) || sectionsChanged;
+        if (opts.renderer) farMesh.prepare(opts.renderer, camera);
+        return changed;
+      },
+      isSettled: () => (sections?.isSettled() ?? true) && (interiors?.isSettled() ?? true),
       group,
       bounds,
       stats: { blockCount: manifest.exactBlockCount },
@@ -486,7 +557,7 @@ export async function createVoxelWorldScene(
         uniformRegions: disposed ? 0 : uniformRegions.length,
         mixedRegions: disposed ? 0 : regions.length - uniformRegions.length,
         residentRegionPages: disposed ? 0 : pages.length,
-        meshBatches: disposed ? 0 : batches.length,
+        meshBatches: disposed ? 0 : group.children.filter((child) => child.name === "VoxelWorldMeshBatch").length,
       }),
       dispose,
     };

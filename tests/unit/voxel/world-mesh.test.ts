@@ -453,6 +453,15 @@ function roundTripsSurfacePagesAndViews() {
   assert.notEqual(unalignedDecoded.worldQuads?.surfaces?.[0]?.texels.buffer, unaligned.buffer);
 }
 
+function roundTripsColorPages() {
+  const page: WorldSurfaceTilePage = { ...surfaceFixturePage(), colors: true };
+  assert.throws(() => encodeWorldMeshPayload(surfacePayload([page])), /not a color/);
+  for (const cell of [2, 3, 5]) page.texels[cell] = 0xff336699 + cell;
+  const decoded = decodeWorldMeshPayload(encodeWorldMeshPayload(surfacePayload([page])));
+  assert.equal(decoded.worldQuads?.surfaces?.[0]?.colors, true);
+  assert.deepEqual(decoded.worldQuads?.surfaces?.[0]?.texels, page.texels);
+}
+
 function roundTripsTransparentDepth() {
   const payload = surfacePayload();
   assert.ok(payload.worldQuads);
@@ -526,7 +535,7 @@ function rejectsCorruptQuads() {
   assertInvalid(withBucketWord(encoded, "opaque", 0, (word) => word | 0x40000000), /unsupported coordinate bits/);
   assertInvalid(withBucketWord(encoded, "opaque", 1, (word) => (word & ~(0x7 << 20)) | (6 << 20)), /direction is invalid/);
   assertInvalid(withBucketWord(encoded, "opaque", 1, (word) => word & ~0x3ff), /extent must be nonzero/);
-  assertInvalid(withBucketWord(encoded, "opaque", 3, (word) => word | 0x800), /unsupported color bits/);
+  assertInvalid(withBucketWord(encoded, "opaque", 3, (word) => word | 0x8000), /unsupported color bits/);
   assertInvalid(withBucketWord(encoded, "opaque", 2, () => 0xffffffff), /atlas word is invalid/);
   assertInvalid(withBucketWord(encoded, "water", 2, () => 1), /water quad atlas word is invalid/);
   assertInvalid(withBucketWord(encoded, "opaque", 0, (word) => (word & ~0x3ff) | 1023), /exceeds declared bounds/);
@@ -627,6 +636,7 @@ async function main() {
   await versionIsStable();
   roundTripBucketsAndViews();
   roundTripsSurfacePagesAndViews();
+  roundTripsColorPages();
   roundTripsTransparentDepth();
   decodesLegacyV1Payloads();
   rejectsMalformedStructure();

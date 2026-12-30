@@ -4,7 +4,6 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
 import {
-  VOXEL_WORLD_MIXED_LEAF_SIZE,
   VOXEL_WORLD_REGION_PAGE_REF_LIMIT,
   parseVoxelWorldManifest,
   parseVoxelWorldRegionPage,
@@ -15,6 +14,7 @@ import {
   type VoxelWorldRegionPage,
   type VoxelWorldRegionPageParseResult,
 } from "../../../lib/voxel/world";
+import { VOXEL_WORLD_MIXED_LEAF_SIZE } from "../../../lib/voxel/worldLayout";
 
 const SHA = "a".repeat(64);
 const OTHER_SHA = "b".repeat(64);
@@ -145,6 +145,15 @@ const inlineManifest = {
   assertBad(parseVoxelWorldManifest({ ...delivered, mesh: { ...delivered.mesh, batches: [] } }), /mesh counts/);
   assertBad(parseVoxelWorldManifest({ ...delivered, mesh: { ...delivered.mesh, batches: [delivered.mesh!.batches[0], delivered.mesh!.batches[0]] } }), /Duplicate world part/);
   assertBad(parseVoxelWorldManifest({ ...delivered, mesh: { ...delivered.mesh, batches: [{ ...delivered.mesh!.batches[0], bounds: { origin: { x: 8000, y: 0, z: 0 }, size: { x: 1, y: 1, z: 1 } } }] } }), /outside the world/);
+
+  const withDetail = (detail: unknown) => ({ ...inlineManifest, mesh: { ...mesh, batches: [{ ...mesh.batches[0], detail }] } });
+  const parseStored = (detail: unknown) => parseVoxelWorldManifest(withDetail(detail), { allowStoredRefs: true });
+  const near = { scale: 2, data: storedPart("mesh-0-x2") }, far = { scale: 8, data: storedPart("mesh-0-x8") };
+  const detailed = toOpaqueVoxelWorldManifest(assertManifest(parseStored([near, far])));
+  assert.deepEqual(detailed.mesh?.batches[0].detail?.map(({ scale, data }) => [scale, data.kind]), [[2, "opaque"], [8, "opaque"]]);
+  assertManifest(parseVoxelWorldManifest(detailed));
+  assertBad(parseStored([far, near]), /fine to coarse/);
+  assertBad(parseStored([near, { ...far, data: near.data }]), /Duplicate world part/);
 }
 
 {

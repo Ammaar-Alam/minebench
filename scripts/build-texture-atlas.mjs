@@ -9,6 +9,7 @@ const palettesPath = path.join(repoRoot, "lib", "blocks", "palettes.json");
 const publicOutDir = path.join(repoRoot, "public", "textures");
 const outPng = path.join(publicOutDir, "atlas.png");
 const outMapLib = path.join(repoRoot, "lib", "blocks", "atlas-map.json");
+const outColorsLib = path.join(repoRoot, "lib", "blocks", "atlas-colors.json");
 
 const TILE_SIZE = 32;
 
@@ -53,6 +54,25 @@ function keysForBlockId(blockId, files) {
   ];
 
   return candidates.filter((key) => files.has(`${key}.png`));
+}
+
+function linear(byte) {
+  const value = byte / 255;
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+// average linear color of a tile weighted by alpha, then its average alpha
+function averageColor({ data, info }, tile) {
+  const sum = [0, 0, 0, 0];
+  for (let y = tile.y; y < tile.y + tile.h; y += 1) {
+    for (let x = tile.x; x < tile.x + tile.w; x += 1) {
+      const offset = (y * info.width + x) * info.channels;
+      const alpha = data[offset + 3] / 255;
+      for (let channel = 0; channel < 3; channel += 1) sum[channel] += linear(data[offset + channel]) * alpha;
+      sum[3] += alpha;
+    }
+  }
+  return sum.map((total) => Number((total / (tile.w * tile.h)).toFixed(4)));
 }
 
 async function main() {
@@ -175,6 +195,10 @@ async function main() {
   };
 
   await fs.writeFile(outMapLib, JSON.stringify(out, null, 2) + "\n", "utf8");
+
+  const pixels = await sharp(outPng).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const colors = keyList.map((key) => `  ${JSON.stringify(key)}: ${JSON.stringify(averageColor(pixels, keyToUv[key]))}`);
+  await fs.writeFile(outColorsLib, `{\n${colors.join(",\n")}\n}\n`, "utf8");
 
   console.log(
     `atlas: ${keyList.length} tiles → ${path.relative(repoRoot, outPng)}`

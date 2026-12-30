@@ -59,8 +59,7 @@ async function main() {
   assert.equal(mixedRegion?.kind, "mixed");
   if (mixedRegion?.kind !== "mixed") throw new Error("missing mixed region");
 
-  const bytes = mixed.parts.get(mixedRegion.data.key);
-  assert.ok(bytes);
+  const bytes = await mixed.readPart(mixedRegion.data.key);
   const packed = decodeBinaryVoxelBuild(bytes);
   assert.ok(packed.count > 0);
   for (let index = 0; index < packed.count; index += 1) {
@@ -76,8 +75,7 @@ async function main() {
   for (const batch of mesh.batches) {
     assert.equal(batch.data.kind, "localBlob");
     assert.equal(batch.data.encoding, "gzip");
-    const meshBytes = mixed.parts.get(batch.data.key);
-    assert.ok(meshBytes);
+    const meshBytes = await mixed.readPart(batch.data.key);
     assert.equal(meshBytes[0], 0x1f);
     assert.equal(meshBytes[1], 0x8b);
   }
@@ -97,9 +95,7 @@ async function main() {
         manifest: mixed.build.world!.manifest,
         resolvePart: async (key) => {
           requestedMeshKeys.push(key);
-          const part = mixed.parts.get(key);
-          if (!part) throw new Error(`missing local part ${key}`);
-          return part;
+          return mixed.readPart(key);
         },
       },
       getPalette("simple"),

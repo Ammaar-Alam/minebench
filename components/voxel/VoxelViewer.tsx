@@ -431,6 +431,7 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
   } | null>(null);
   const requestRenderRef = useRef<(() => void) | null>(null);
   const exportRendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const worldFrameRef = useRef<HTMLCanvasElement | null>(null);
   const tapStartRef = useRef<{ x: number; y: number; at: number } | null>(null);
   const lastTapRef = useRef<{ x: number; y: number; at: number } | null>(null);
   const threeRef = useRef<{
@@ -515,7 +516,6 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
 
     const canvas = document.createElement("canvas");
     const renderer = createViewerRenderer({ canvas, antialias: true, alpha: true });
-    renderer.setPixelRatio(EXPORT_CAPTURE_PIXEL_RATIO);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     exportRendererRef.current = renderer;
     return renderer;
@@ -715,6 +715,7 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
       };
       const vg = await createVoxelScene(buildSnapshot, paletteSnapshot, tex, {
         signal: controller.signal,
+        renderer: threeRef.current?.renderer,
         blockLimit,
         cacheKey: meshCacheKeySnapshot,
         compact: latest.compactMesh,
@@ -985,7 +986,10 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
             : 1;
         const cameraOffset = camera.position.clone().sub(controls.target);
         const distance = cameraOffset.length();
-        const exportRenderer = getExportRenderer();
+        // large worlds live only on the graphics card, in the renderer that first drew them
+        const exportRenderer = isVoxelWorldScene(vg) ? renderer : getExportRenderer();
+        const previousSize = renderer.getSize(new THREE.Vector2());
+        const previousPixelRatio = renderer.getPixelRatio();
 
         try {
           if (rotationY !== null) vg.group.rotation.y = rotationY;
@@ -1043,9 +1047,14 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
             Object.assign(camera, worldCameraClipping(position, bounds));
           }
           camera.updateProjectionMatrix();
-          exportRenderer.setSize(width, height, false);
+          exportRenderer.setDrawingBufferSize(width, height, EXPORT_CAPTURE_PIXEL_RATIO);
           exportRenderer.render(scene, camera);
-          return exportRenderer.domElement;
+          if (exportRenderer !== renderer) return exportRenderer.domElement;
+          const frame = worldFrameRef.current ??= document.createElement("canvas");
+          frame.width = source.width;
+          frame.height = source.height;
+          frame.getContext("2d")!.drawImage(source, 0, 0);
+          return frame;
         } finally {
           vg.group.rotation.y = previousY;
           camera.position.copy(previousPosition);
@@ -1054,6 +1063,11 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
           camera.near = previousNear;
           camera.far = previousFar;
           camera.updateProjectionMatrix();
+          if (exportRenderer === renderer) {
+            // resizing clears the canvas, waiting for the next frame would show it empty
+            renderer.setDrawingBufferSize(previousSize.x, previousSize.y, previousPixelRatio);
+            renderer.render(scene, camera);
+          }
         }
       },
     }),
@@ -1199,6 +1213,7 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
       rendering = true;
       raf = 0;
       let needsFollowupFrame = false;
+      let worldChanging = false;
       try {
         const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
         last = now;
@@ -1219,6 +1234,12 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
             camera.far = far;
             camera.updateProjectionMatrix();
           }
+          worldChanging = vg.update({
+            camera,
+            distance: Number.POSITIVE_INFINITY,
+            // the lower drag resolution must not switch meshes
+            pixelHeight: renderer.domElement.height * fullPixelRatio / pixelRatio,
+          }) || !vg.isSettled();
         }
         renderer.render(scene, camera);
         const pendingFirstRender = pendingFirstRenderRef.current;
@@ -1231,7 +1252,7 @@ export const VoxelViewer = forwardRef<VoxelViewerHandle, ViewerProps>(function V
             pendingFirstRender.discard();
           }
         }
-        needsFollowupFrame = Boolean(controlsChanged || shouldAutoRotate);
+        needsFollowupFrame = Boolean(controlsChanged || shouldAutoRotate || worldChanging);
       } finally {
         rendering = false;
       }

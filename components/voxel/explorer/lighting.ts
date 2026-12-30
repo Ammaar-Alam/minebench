@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { getRenderKind } from "@/lib/blocks/registry";
+import { BLOCK_LIGHT_GLSL, BLOCK_LIGHT_MAX_LEVEL } from "@/lib/voxel/blockLight";
 import {
   voxelBuildBlockCount,
   type RenderableVoxelBuild,
@@ -7,7 +8,6 @@ import {
 import { isVoxelOccluder } from "@/lib/voxel/renderVisibility";
 import { yieldToMainThread } from "@/lib/yieldToMainThread";
 
-const BLOCK_LIGHT_MAX_LEVEL = 15;
 const BLOCK_LIGHT_OCCLUDER = 0x80;
 const BLOCK_LIGHT_SOURCE = 0x40;
 const BLOCK_LIGHT_PADDING = BLOCK_LIGHT_MAX_LEVEL;
@@ -224,11 +224,11 @@ function enableExplorerBlockLight(material: THREE.MeshLambertMaterial) {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <color_pars_fragment>",
-        "#include <color_pars_fragment>\nvarying float vExplorerBlockLight;",
+        `#include <color_pars_fragment>\nvarying float vExplorerBlockLight;\n${BLOCK_LIGHT_GLSL}`,
       )
       .replace(
         "#include <emissivemap_fragment>",
-        "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.62, 0.32) * pow(vExplorerBlockLight, 1.6) * 1.2;",
+        "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * blockLight(vExplorerBlockLight);",
       );
   };
   material.customProgramCacheKey = () => `${key}:explorer-block-light-v1`;

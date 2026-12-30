@@ -32,7 +32,7 @@ export const BINARY_BUILD_VERSION = 4;
 export const BINARY_BUILD_MAGIC = 0x4d425634;
 export const BINARY_BUILD_HEADER_BYTES = 16;
 
-// Uint16 can store more, but MineBench's render/export coordinate contract is 0..8191.
+// Uint16 can store more, but MineBench's render/export coordinate contract is 0..32767.
 const MAX_COORDINATE = MAX_VOXEL_COORDINATE;
 const MAX_PALETTE_BYTES = 65535;
 // guards allocation from a corrupt or hostile length before anything is read

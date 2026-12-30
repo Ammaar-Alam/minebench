@@ -1,4 +1,4 @@
-export const MAX_VOXEL_COORDINATE = 8191;
+export const MAX_VOXEL_COORDINATE = 32_767;
 
 const POSITION_KEY_OFFSET = 1;
 const POSITION_KEY_RADIX = MAX_VOXEL_COORDINATE + 3;
@@ -9,8 +9,8 @@ export function isVoxelCoordinateInRange(value: number): boolean {
 }
 
 export function encodeVoxelPositionKey(x: number, y: number, z: number): number {
-  // Three 13-bit axes exceed 32-bit bitwise storage. The radix covers
-  // -1..8192 neighbor probes, and the final key stays below 2^53.
+  // three 15-bit axes exceed 32-bit bitwise storage
+  // the radix covers -1..32768 neighbor probes and keeps the key below 2^53
   return (x + POSITION_KEY_OFFSET) +
     (y + POSITION_KEY_OFFSET) * POSITION_KEY_RADIX +
     (z + POSITION_KEY_OFFSET) * POSITION_KEY_RADIX * POSITION_KEY_RADIX;

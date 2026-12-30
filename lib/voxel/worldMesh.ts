@@ -8,6 +8,7 @@ import type {
 } from "@/lib/voxel/meshTypes";
 import {
   WORLD_QUAD_BUCKET_NAMES,
+  WORLD_QUAD_LIGHT_SHIFT,
   WORLD_QUAD_TINT_LEAVES,
   WORLD_QUAD_TINT_WHITE,
   WORLD_QUAD_WORDS,
@@ -21,6 +22,7 @@ import {
   worldQuadWidth,
   type WorldQuadBucketName,
 } from "@/lib/voxel/worldQuadData";
+import { WORLD_TEXEL_ATLAS_MASK } from "@/lib/voxel/worldSurfaceTiles";
 
 const MAGIC_V1 = 0x4d425131; // MBQ1
 const MAGIC_V2 = 0x4d425132; // MBQ2
@@ -44,6 +46,8 @@ type SurfacePageMetadata = {
   texelWordLength: number;
   width: number;
   height: number;
+  cutout?: boolean;
+  colors?: boolean;
 };
 type TransparentDepthMetadata = {
   quadWordLength: number;
@@ -199,7 +203,7 @@ function readSurfacePageMetadata(value: unknown): SurfacePageMetadata[] {
     assertWorldMesh(height <= MAX_SURFACE_PAGE_HEIGHT, `surface page ${index} height is unsupported`);
     assertWorldMesh(quadWordLength % WORLD_QUAD_WORDS === 0, `surface page ${index} quad word length must align to quads`);
     assertWorldMesh(texelWordLength === width * height, `surface page ${index} texel word length is inconsistent`);
-    return { quadWordLength, texelWordLength, width, height };
+    return { quadWordLength, texelWordLength, width, height, ...(page.cutout === true ? { cutout: true } : {}), ...(page.colors === true ? { colors: true } : {}) };
   });
 }
 
@@ -314,7 +318,7 @@ function validateBucket(
     const word3 = words[offset + 3]!;
     if ((word0 & 0xc0000000) !== 0) invalidWorldMesh(`${bucket} quad has unsupported coordinate bits`);
     if ((word1 & 0xff800000) !== 0) invalidWorldMesh(`${bucket} quad has unsupported size bits`);
-    if ((word3 & 0xfffff800) !== 0) invalidWorldMesh(`${bucket} quad has unsupported color bits`);
+    if (word3 >>> (WORLD_QUAD_LIGHT_SHIFT + 4) !== 0) invalidWorldMesh(`${bucket} quad has unsupported color bits`);
 
     const plane = worldQuadPlane(word0);
     const u = worldQuadU(word0);
@@ -386,8 +390,12 @@ function validateSurfacePage(page: WorldSurfaceTilePage, bounds: RawMeshBounds, 
       assertWorldMesh(valueOffset + occupiedCells + rowCells <= page.texels.length, `surface page ${pageIndex} cell data is out of bounds`);
       for (let cell = 0; cell < rowCells; cell += 1) {
         const cellWord = page.texels[valueOffset + occupiedCells + cell]!;
+        if (page.colors) {
+          if ((cellWord & 0x80000000) === 0) invalidWorldMesh(`surface page ${pageIndex} cell is not a color`);
+          continue;
+        }
         if ((cellWord & 0x80000000) !== 0) invalidWorldMesh(`surface page ${pageIndex} cell has unsupported reserved bits`);
-        const atlasWord = ((cellWord & COORD_MASK) | (((cellWord >>> 10) & COORD_MASK) << 16)) >>> 0;
+        const atlasWord = ((cellWord & WORLD_TEXEL_ATLAS_MASK & COORD_MASK) | (((cellWord & WORLD_TEXEL_ATLAS_MASK) >>> 10) << 16)) >>> 0;
         if (!validAtlasWords.has(atlasWord)) invalidWorldMesh(`surface page ${pageIndex} cell atlas word is invalid`);
       }
       occupiedCells += rowCells;
@@ -431,6 +439,8 @@ function metadataForPayload(payload: VoxelMeshPayload & { worldQuads: WorldQuadP
       texelWordLength: page.texels.length,
       width: page.width,
       height: page.height,
+      cutout: page.cutout,
+      colors: page.colors,
     })),
     transparentDepth: transparentDepth ? {
       quadWordLength: transparentDepth.quads?.length ?? 0,
@@ -603,7 +613,7 @@ export function decodeWorldMeshPayload(bytes: Uint8Array): VoxelMeshPayload {
       offset += pageMetadata.quadWordLength * 4;
       const texels = readUint32Words(bytes, offset, pageMetadata.texelWordLength);
       offset += pageMetadata.texelWordLength * 4;
-      surfaces.push({ quads, texels, width: pageMetadata.width, height: pageMetadata.height });
+      surfaces.push({ quads, texels, width: pageMetadata.width, height: pageMetadata.height, ...(pageMetadata.cutout ? { cutout: true } : {}), ...(pageMetadata.colors ? { colors: true } : {}) });
     }
     validateSurfacePages(surfaces, bounds);
     worldQuads.surfaces = surfaces;

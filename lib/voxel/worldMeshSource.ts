@@ -7,6 +7,7 @@ import {
   type PackedVoxelBlocks,
 } from "./packedBlocks";
 import type { VoxelWorldBounds, VoxelWorldMixedRegion, VoxelWorldPartRef, VoxelWorldRegion } from "./world";
+import { VOXEL_WORLD_BATCH_SIZE } from "./worldLayout";
 import { buildWorldRegionGreedyMeshPayload, type WorldRegionMeshOptions } from "./worldRegionMesh";
 import { packWorldSurfaceTiles } from "./worldSurfaceTiles";
 
@@ -17,7 +18,6 @@ export type WorldMeshBatch = {
 };
 
 const AXES = ["x", "y", "z"] as const;
-const BATCH_SIZE = 512;
 
 function intersects(a: VoxelWorldBounds, b: VoxelWorldBounds, padding = 0): boolean {
   return AXES.every((axis) => a.origin[axis] - padding < b.origin[axis] + b.size[axis] &&
@@ -28,7 +28,7 @@ export function createWorldMeshBatches(allRegions: readonly VoxelWorldRegion[], 
   const batches = new Map<string, WorldMeshBatch>();
   for (const region of allRegions) {
     if (region.kind !== "mixed") continue;
-    const key = AXES.map((axis) => Math.floor(region.origin[axis] / BATCH_SIZE)).join(":");
+    const key = AXES.map((axis) => Math.floor(region.origin[axis] / VOXEL_WORLD_BATCH_SIZE)).join(":");
     let batch = batches.get(key);
     if (!batch) {
       batch = { bounds: { origin: { ...region.origin }, size: { ...region.size } }, regions: [], neighbors: [] };
@@ -45,7 +45,8 @@ export function createWorldMeshBatches(allRegions: readonly VoxelWorldRegion[], 
     const owned = new Set(batch.regions.map((region) => region.key));
     batch.neighbors = allRegions.filter((region) => !owned.has(region.key) && intersects(batch.bounds, region, 1));
   }
-  return Array.from(batches.values());
+  // sections of enclosed air have nothing to draw
+  return Array.from(batches.values()).filter((batch) => batch.regions.some((region) => region.blockCount > 0));
 }
 
 export function packWorldMeshBatch(
@@ -163,14 +164,23 @@ export function buildCompactMeshPayload(
   packed: PackedVoxelBlocks,
   paletteIds: string[],
   opts: WorldRegionMeshOptions,
+  // fewest faces, for worlds with more faces than pixels
+  // small opaque and cutout ones go in tiles so sides facing away can be skipped
+  dense = false,
 ): VoxelMeshPayload {
   const payload = buildWorldRegionGreedyMeshPayload(packed, paletteIds, opts);
-  const surfaces = packWorldSurfaceTiles(payload.worldQuads!.opaque);
-  if (surfaces.surfaces.length > 0) Object.assign(payload.worldQuads!, surfaces);
-  const transparentDepth = packWorldSurfaceTiles(payload.worldQuads!.transparent);
+  const quads = payload.worldQuads!;
+  const surfaces = packWorldSurfaceTiles(quads.opaque, dense);
+  if (surfaces.surfaces.length > 0) Object.assign(quads, surfaces);
+  if (dense) {
+    const cutouts = packWorldSurfaceTiles(quads.cutout, dense);
+    quads.cutout = cutouts.opaque;
+    quads.surfaces = [...surfaces.surfaces, ...cutouts.surfaces.map((page) => ({ ...page, cutout: true }))];
+  }
+  const transparentDepth = packWorldSurfaceTiles(quads.transparent, dense);
   const depthQuadWords = (transparentDepth.opaque?.length ?? 0) + transparentDepth.surfaces.reduce((total, page) => total + page.quads.length, 0);
-  if (transparentDepth.surfaces.length > 0 && depthQuadWords < (payload.worldQuads!.transparent?.length ?? 0)) {
-    payload.worldQuads!.transparentDepth = { quads: transparentDepth.opaque, surfaces: transparentDepth.surfaces };
+  if (transparentDepth.surfaces.length > 0 && (dense || depthQuadWords < (quads.transparent?.length ?? 0))) {
+    quads.transparentDepth = { quads: transparentDepth.opaque, surfaces: transparentDepth.surfaces };
   }
   return payload;
 }

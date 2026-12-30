@@ -244,7 +244,7 @@ assert.ok(
   "GIF capture should preserve relative camera zoom when the export aspect changes",
 );
 assert.ok(
-  viewerSourceText.includes("renderer.setPixelRatio(EXPORT_CAPTURE_PIXEL_RATIO)"),
+  viewerSourceText.includes("exportRenderer.setDrawingBufferSize(width, height, EXPORT_CAPTURE_PIXEL_RATIO)"),
   "GIF capture should supersample before compositing at the export size",
 );
 assert.ok(

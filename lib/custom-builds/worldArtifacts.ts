@@ -19,7 +19,6 @@ import {
   VOXEL_WORLD_EVALUATOR_VERSION,
   VOXEL_WORLD_INLINE_REGION_LIMIT,
   VOXEL_WORLD_MANIFEST_VERSION,
-  VOXEL_WORLD_MIXED_LEAF_SIZE,
   VOXEL_WORLD_REGION_PAGE_LIMIT,
   VOXEL_WORLD_REGION_PAGE_REF_LIMIT,
   parseVoxelWorldManifest,
@@ -34,6 +33,7 @@ import {
   type VoxelWorldRegionPage,
   type VoxelWorldRegionPageRef,
 } from "@/lib/voxel/world";
+import { VOXEL_WORLD_MIXED_LEAF_SIZE } from "@/lib/voxel/worldLayout";
 import { evaluateVoxelWorldRegions } from "@/lib/voxel/worldRegions";
 
 type PaletteName = "simple" | "advanced";

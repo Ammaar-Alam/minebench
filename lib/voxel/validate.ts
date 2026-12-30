@@ -174,11 +174,11 @@ function validateVoxelBuildSpecInternal(
   let occupiedCount = 0;
   const makeChunk = () =>
     opts.palette.length <= 255 ? new Uint8Array(16 ** 3) : new Uint16Array(16 ** 3);
-  // Keep the old 10-bit keys for <=1024 grids; wider worlds need 9 chunk bits per axis.
+  // keep the old 10-bit keys for <=1024 grids, wider worlds have up to 2048 chunks per axis
   const chunkKey = (x: number, y: number, z: number) =>
     useLegacyCoordinateKeys
       ? (x >> 4) | ((y >> 4) << 6) | ((z >> 4) << 12)
-      : (x >> 4) | ((y >> 4) << 9) | ((z >> 4) << 18);
+      : (x >> 4) + (y >> 4) * 2048 + (z >> 4) * 2048 ** 2;
 
   // Hard cap to prevent pathological expansions from primitives. We enforce this BEFORE building any huge intermediate arrays.
   const expansionBudget = Math.max(opts.maxBlocks * 2, 20000);
